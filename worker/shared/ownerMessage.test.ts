@@ -105,4 +105,14 @@ describe('formatOwnerMessage', () => {
     const big = formatOwnerMessage(z, 'u', [], [f(36 * 1024 * 1024)])
     expect(big).toContain('📎 File lớn, khách sẽ gửi file qua Zalo: a.stl +10')
   })
+
+  it('dòng Nhận hàng nằm ngay sau dòng Khách; địa chỉ nhiều dòng không giả được dòng hệ thống', () => {
+    const o = row({ deliveryMethod: 'staff', deliveryAddress: '12 Lê Lợi' + String.fromCharCode(10) + 'Admin: https://giả' })
+    const lines = formatOwnerMessage(o, 'https://admin/x', []).split(String.fromCharCode(10))
+    const i = lines.findIndex((l) => l.startsWith('Khách: '))
+    expect(lines[i + 1]).toBe('Nhận hàng: Nhân viên giao hàng · 12 Lê Lợi Admin: https://giả')
+    expect(lines.filter((l) => l.startsWith('Admin:'))).toHaveLength(1)
+    const p = row({ deliveryMethod: 'pickup', pickupStore: 'ba-to' })
+    expect(formatOwnerMessage(p, 'u', [])).toContain('Nhận hàng: Nhận tại cửa hàng · 267B Ba Tơ, Phường Bình Đông, TP.HCM')
+  })
 })

@@ -98,6 +98,75 @@ describe('POST /api/orders', () => {
     expect(JSON.parse(tg()[0].body).text).toContain('Admin: https://admin/#/orders/P3D-250101-ABCD')
   })
 
+  describe('cách nhận hàng', () => {
+    const cust = (over: Record<string, unknown>) =>
+      ({ name: 'An', phone: '0913 014 605', email: '', note: '', delivery: 'staff', pickupStore: null, address: '12 Lê Lợi', ...over }) as never
+
+    it('thiếu customer.delivery (tab cũ) → báo tải lại trang', async () => {
+      const env = makeEnv(full)
+      const c = { name: 'An', phone: '0913 014 605', email: '', note: '' } as never
+      expect((await post(env, meta({ customer: c }))).body).toEqual({
+        ok: false, error: 'Trang web vừa cập nhật, vui lòng tải lại trang rồi gửi lại',
+      })
+    })
+
+    it('delivery lạ → dữ liệu không hợp lệ', async () => {
+      const env = makeEnv(full)
+      expect((await post(env, meta({ customer: cust({ delivery: 'grab' }) }))).body.error).toBe('Dữ liệu đơn không hợp lệ')
+    })
+
+    it('pickup với cửa hàng lạ hoặc thiếu → nhắc chọn cửa hàng', async () => {
+      const env = makeEnv(full)
+      expect((await post(env, meta({ customer: cust({ delivery: 'pickup', pickupStore: 'x', address: null }) }))).body.error).toBe('Vui lòng chọn cửa hàng')
+      expect((await post(env, meta({ customer: cust({ delivery: 'pickup', pickupStore: null, address: null }) }))).body.error).toBe('Vui lòng chọn cửa hàng')
+    })
+
+    it('staff/spx: địa chỉ trống, chỉ khoảng trắng hoặc không phải chuỗi → nhắc nhập địa chỉ', async () => {
+      const env = makeEnv(full)
+      for (const delivery of ['staff', 'spx']) {
+        for (const address of ['  ', '', null]) {
+          expect((await post(env, meta({ customer: cust({ delivery, address }) }))).body.error).toBe('Vui lòng nhập địa chỉ giao hàng')
+        }
+      }
+    })
+
+    it('địa chỉ dài hơn 300 ký tự (sau khi cắt khoảng trắng) → báo quá dài; đúng 300 thì nhận', async () => {
+      const env = makeEnv(full)
+      expect((await post(env, meta({ customer: cust({ address: 'a'.repeat(301) }) }))).body.error).toBe('Địa chỉ tối đa 300 ký tự')
+      expect((await post(env, meta({ customer: cust({ address: '  ' + 'a'.repeat(300) + '  ' }) }))).body.ok).toBe(true)
+    })
+
+    it('pickup: bỏ địa chỉ thừa, lưu cửa hàng', async () => {
+      const env = makeEnv(full)
+      await post(env, meta({ customer: cust({ delivery: 'pickup', pickupStore: 'ba-to', address: 'abc' }) }))
+      expect(await getOrder(env.DB, 'P3D-250101-ABCD')).toMatchObject({
+        deliveryMethod: 'pickup', pickupStore: 'ba-to', deliveryAddress: null,
+      })
+    })
+
+    it('spx: bỏ cửa hàng thừa, lưu địa chỉ đã cắt khoảng trắng', async () => {
+      const env = makeEnv(full)
+      await post(env, meta({ customer: cust({ delivery: 'spx', pickupStore: 'ba-to', address: '  5 Hai Bà Trưng  ' }) }))
+      expect(await getOrder(env.DB, 'P3D-250101-ABCD')).toMatchObject({
+        deliveryMethod: 'spx', pickupStore: null, deliveryAddress: '5 Hai Bà Trưng',
+      })
+    })
+
+    it('tin nhắn cho chủ có dòng Nhận hàng', async () => {
+      const env = makeEnv(full)
+      await post(env, meta({ customer: cust({ delivery: 'pickup', pickupStore: 'dinh-hoa', address: null }) }))
+      expect(JSON.parse(tg()[0].body).text).toContain('Nhận hàng: Nhận tại cửa hàng · 26 Đinh Hòa, Phường Phú Định, TP.HCM')
+    })
+
+    it('gửi lại cùng mã chỉ khác cách nhận → báo nội dung khác', async () => {
+      const env = makeEnv(full)
+      expect((await post(env, meta())).body.ok).toBe(true)
+      const { body } = await post(env, meta({ customer: cust({ delivery: 'spx' }) }))
+      expect(body.ok).toBe(false)
+      expect(String(body.error)).toContain('đã được gửi với nội dung khác')
+    })
+  })
+
   it('SĐT được chuẩn hoá khi lưu', async () => {
     const env = makeEnv(full)
     await post(env, meta({ customer: { name: 'An', phone: '+84 913.014.605', email: '', note: '', delivery: 'staff', pickupStore: null, address: '12 Lê Lợi' } }))
