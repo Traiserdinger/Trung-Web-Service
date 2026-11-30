@@ -227,6 +227,35 @@ Cần biết:
 5. **Đổi trạng thái** đơn trong admin (ví dụ sang "Đang in 3D") và **gõ ghi chú tiếng Việt có dấu** (ví dụ `Đã in xong, đang kiểm tra bề mặt`). Email gửi tới khách phải có **tiêu đề và nội dung hiện đúng dấu tiếng Việt**. Việc này cũng xác nhận chữ ký HMAC giữa Worker và Apps Script hoạt động đúng với UTF-8 trên môi trường thật. Nếu không có email, kiểm tra `SHARED_SECRET` hai nơi giống hệt nhau và Apps Script đã deploy version mới.
 6. Tra cứu lại đơn: trạng thái mới và ghi chú hiện ra.
 
+## Triển khai đợt "cách nhận hàng, phí thời gian in, admin thứ hai"
+
+Đợt này đổi cả form đặt đơn, Worker công khai và Worker admin, và chúng phụ thuộc nhau, nên **deploy cả hai Worker cùng lúc** theo đúng thứ tự dưới đây.
+
+1. **Chạy migration `0005` trên D1 thật, trước khi deploy bất kỳ Worker nào.** Worker admin đọc cột `admin_codes.email` và bảng `admin_audit`, Worker công khai ghi các cột `delivery_*`; thiếu migration thì cả hai lỗi.
+
+   ```powershell
+   npx wrangler d1 migrations apply DB --remote
+   ```
+
+   `npm run deploy` (Worker công khai) cũng tự chạy `wrangler d1 migrations apply DB --remote` trước khi deploy, nhưng `npm run deploy:admin` **không** chạy migration. Vì vậy hãy chạy lệnh trên bằng tay trước, để migration xong dù bạn deploy Worker nào trước.
+
+2. **Đặt secret `ADMIN_EMAILS`**: email chủ đứng đầu, rồi tới email admin thứ hai (`<email chủ>` là địa chỉ của chủ shop, không ghi vào repo):
+
+   ```powershell
+   npx wrangler secret put ADMIN_EMAILS -c wrangler.admin.jsonc
+   ```
+
+   Khi được hỏi giá trị, nhập `<email chủ>,khang369357@gmail.com`. Chỉ email đứng đầu xem được trang lịch sử thay đổi. Nếu Cloudflare từ chối vì Worker admin đang chạy bản cũ còn khai báo `ADMIN_EMAILS` trong `vars`, hãy deploy Worker admin trước (bước 3), rồi đặt secret **ngay sau đó**. Từ lúc deploy tới lúc đặt xong, trang admin trả `401`.
+
+3. **Deploy site và admin cùng lúc:**
+
+   ```powershell
+   npm run deploy
+   npm run deploy:admin
+   ```
+
+4. **Chủ đăng nhập lại admin.** Cookie đăng nhập cũ không còn hợp lệ vì phiên giờ mang theo email. Đăng nhập bằng mã 6 số gửi tới email chủ (bước 9), rồi kiểm tra trang lịch sử thay đổi mở được. Admin thứ hai đăng nhập cùng cách nhưng không thấy trang lịch sử.
+
 ## Phát hành bản nhiều file trên một bàn in
 
 Bản này đổi cả Apps Script, cơ sở dữ liệu (migration `0003`, `0004`) và hai Worker. Làm **đúng thứ tự** để đơn đang gửi dở không bị lỗi:
