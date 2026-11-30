@@ -1,0 +1,37 @@
+// Lịch sử thay đổi của admin: kiểu dữ liệu và câu mô tả, dùng chung cho worker và trang quản trị.
+import { STATUS_LABEL, type OrderStatus } from './orderStatus.ts'
+
+export type AuditAction = 'order.status' | 'order.delete' | 'color.create' | 'color.update' | 'color.reorder'
+
+export interface AuditEntry {
+  actor: string
+  action: AuditAction
+  target: string
+  detail: Record<string, unknown>
+}
+
+// Lấy chuỗi an toàn từ detail (dữ liệu đọc lại từ DB có thể thiếu khoá).
+const str = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : String(v))
+const field = (o: unknown, k: string): string =>
+  o && typeof o === 'object' ? str((o as Record<string, unknown>)[k]) : ''
+
+// Câu tiếng Việt ngắn, vd. "đổi đơn P3D-301126-AB12 sang Đang in 3D".
+export function describeAudit(e: AuditEntry): string {
+  const d = e.detail
+  switch (e.action) {
+    case 'order.status': {
+      const to = str(d.to)
+      return `đổi đơn ${e.target} sang ${STATUS_LABEL[to as OrderStatus] ?? to}`
+    }
+    case 'order.delete':
+      return `xoá đơn ${e.target}`
+    case 'color.create':
+      return `thêm màu ${str(d.name)}`
+    case 'color.update':
+      return `sửa màu ${field(d.before, 'name') || field(d.after, 'name')}`
+    case 'color.reorder':
+      return `đổi thứ tự màu ${field(d.a, 'name')} và ${field(d.b, 'name')}`
+    default:
+      return `${str(e.action)} ${e.target}`
+  }
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { createColor, listColors, patchColor, type AdminColor } from './adminApi.ts'
+import { createColor, listColors, patchColor, swapColors, type AdminColor } from './adminApi.ts'
 import { AddColorForm } from './colors/AddColorForm.tsx'
 import { ColorItem } from './colors/ColorItem.tsx'
 import { useFail } from './session.ts'
@@ -37,14 +37,14 @@ export function ColorsPage() {
   const update = (c: AdminColor, patch: Parameters<typeof patchColor>[1]) =>
     run(async () => replace((await patchColor(c.id, patch)).color))
 
-  // Đổi chỗ sort với màu liền kề.
+  // Đổi chỗ sort với màu liền kề (một lần gọi swap).
   const move = (i: number, dir: -1 | 1) =>
     run(async () => {
       const a = colors[i]
       const b = colors[i + dir]
       if (!b) return
-      const [ra, rb] = await Promise.all([patchColor(a.id, { sort: b.sort }), patchColor(b.id, { sort: a.sort })])
-      setColors((prev) => prev.map((x) => (x.id === a.id ? ra.color : x.id === b.id ? rb.color : x)).sort((p, q) => p.sort - q.sort || p.id - q.id))
+      const { a: ra, b: rb } = await swapColors(a.id, b.id)
+      setColors((prev) => prev.map((x) => (x.id === a.id ? ra : x.id === b.id ? rb : x)).sort((p, q) => p.sort - q.sort || p.id - q.id))
     }, true)
 
   const add = (name: string, hex: string) =>

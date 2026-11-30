@@ -18,7 +18,8 @@ const row = (over: Partial<OrderRow> = {}): OrderRow => {
     customerPhone: '0913014605', customerEmail: null, customerNote: null, settings: null, dims: null,
     surfaceArea: null, volume: null, scale: 1, estimate: null, colorId: 1, colorName: 'Đen', colorHex: '#1f1f1f',
     fileName: null, fileSize: null, fileDelivery: null, fileStatus: null, driveUrl: null, fingerprint: null,
-    status: 'received', statusUpdatedAt: at, ...over,
+    status: 'received', statusUpdatedAt: at,
+    deliveryMethod: 'staff', pickupStore: null, deliveryAddress: null, ...over,
   }
 }
 

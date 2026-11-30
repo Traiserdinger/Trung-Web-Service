@@ -1,3 +1,4 @@
+import { ADDRESS_MAX, DELIVERY_METHODS, isStoreId } from '../../src/shared/delivery.ts'
 import { normalizeVnPhone, type OrderMeta, type OrderMetaFile, type OrderMetaItem } from '../../src/utils/orderPayload.ts'
 import { callAppsScript } from '../shared/appsScript.ts'
 import type { Env } from '../shared/env.ts'
@@ -105,6 +106,17 @@ function validate(p: Partial<OrderMeta> | null): string | null {
   if (!c || typeof c.name !== 'string' || !c.name.trim() || typeof c.phone !== 'string' || !c.phone.trim()) {
     return 'Thiếu tên hoặc SĐT'
   }
+  // Tab mở từ trước khi có cách nhận hàng: không gửi customer.delivery.
+  const raw = c as unknown as Record<string, unknown>
+  if (raw.delivery === undefined) return STALE_TAB
+  if (!DELIVERY_METHODS.includes(raw.delivery as never)) return BAD
+  if (raw.delivery === 'pickup') {
+    if (!isStoreId(raw.pickupStore)) return 'Vui lòng chọn cửa hàng'
+  } else {
+    const address = typeof raw.address === 'string' ? raw.address.trim() : ''
+    if (!address) return 'Vui lòng nhập địa chỉ giao hàng'
+    if (address.length > ADDRESS_MAX) return `Địa chỉ tối đa ${ADDRESS_MAX} ký tự`
+  }
   if (typeof c.email === 'string' && c.email.trim() && !EMAIL_RE.test(c.email.trim())) return 'Email không hợp lệ'
   if (!Number.isInteger(p.colorId)) return BAD
   const sh = p.shared as Record<string, unknown> | undefined
@@ -163,6 +175,10 @@ export async function handleCreateOrder(req: Request, env: Env, ctx: ExecutionCo
     phone: clamp(m.customer.phone, LIMITS.phone),
     email: clamp(m.customer.email, LIMITS.email),
     note: clamp(m.customer.note, LIMITS.note),
+    // Chỉ giữ trường đúng với cách nhận: không tin phần thừa do trình duyệt gửi lên.
+    delivery: m.customer.delivery,
+    pickupStore: m.customer.delivery === 'pickup' ? m.customer.pickupStore : null,
+    address: m.customer.delivery === 'pickup' ? null : String(m.customer.address).trim(),
   }
   const phone = normalizeVnPhone(customer.phone)
   if (!phone) return fail('Số Zalo/SĐT không hợp lệ')
@@ -271,6 +287,9 @@ export async function handleCreateOrder(req: Request, env: Env, ctx: ExecutionCo
     fingerprint,
     status: 'received',
     statusUpdatedAt: now,
+    deliveryMethod: customer.delivery,
+    pickupStore: customer.pickupStore,
+    deliveryAddress: customer.address,
   }
   try {
     await insertOrder(env.DB, row, fileRows, itemRows)

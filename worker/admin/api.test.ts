@@ -14,7 +14,8 @@ const row = (over: Partial<OrderRow> = {}): OrderRow => ({
   customerNote: null, settings: null, dims: null, surfaceArea: null, volume: null, scale: 1,
   estimate: null, colorId: 3, colorName: 'Đỏ', colorHex: '#c62828', fileName: null, fileSize: null,
   fileDelivery: null, fileStatus: null, driveUrl: null, fingerprint: null, status: 'received',
-  statusUpdatedAt: '2025-01-01T00:00:00.000Z', ...over,
+  statusUpdatedAt: '2025-01-01T00:00:00.000Z',
+  deliveryMethod: 'staff', pickupStore: null, deliveryAddress: null, ...over,
 })
 
 const adminEnv = () =>
@@ -24,7 +25,7 @@ const adminEnv = () =>
   })
 
 const handler = createAdminHandler()
-// Cookie phiên thật cho email đầu tiên (chữ thường) của ADMIN_EMAILS.
+// Cookie phiên thật; mặc định cho email đầu tiên (chủ, chữ thường) của ADMIN_EMAILS.
 const sessionCookie = async (secret = 'sess', email = 'trung@x.com') =>
   /__Host-admin_session=[^;]*/.exec(await makeSessionCookie(secret, email))![0]
 
@@ -32,11 +33,14 @@ type Env = ReturnType<typeof adminEnv>
 async function call(env: Env, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
   const h: Record<string, string> = { Cookie: await sessionCookie(), Origin: ORIGIN, ...headers }
   if (body !== undefined) h['content-type'] = 'application/json'
+  const ctx = fakeCtx()
   const res = await handler.fetch(
     new Request(ORIGIN + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }),
     env,
-    fakeCtx(),
+    ctx,
   )
+  // Chờ việc nền (mail cho chủ) xong để test kiểm tra được notified / fetch.
+  await ctx.flush()
   return { res, body: (await res.clone().json().catch(() => null)) as Record<string, any> | null } // eslint-disable-line
 }
 
@@ -57,11 +61,39 @@ describe('xác thực', () => {
   it('cookie hợp lệ → GET /api/auth/me 200', async () => {
     expect((await call(adminEnv(), 'GET', '/api/auth/me')).res.status).toBe(200)
   })
+  it('/api/auth/me: chủ → { ok: true, owner: true }; admin phụ → đúng { ok: true }', async () => {
+    const env = adminEnv()
+    const owner = await call(env, 'GET', '/api/auth/me')
+    expect(owner.res.status).toBe(200)
+    expect(owner.body).toEqual({ ok: true, owner: true })
+    const second = await call(env, 'GET', '/api/auth/me', undefined, { Cookie: await sessionCookie('sess', 'other@x.com') })
+    expect(second.res.status).toBe(200)
+    expect(second.body).toEqual({ ok: true })
+    expect(Object.keys(second.body!)).toEqual(['ok'])
+  })
+  it('admin phụ dùng được API đơn hàng', async () => {
+    const env = adminEnv()
+    const r = await call(env, 'GET', '/api/orders', undefined, { Cookie: await sessionCookie('sess', 'other@x.com') })
+    expect(r.res.status).toBe(200)
+  })
+  it('email bị bỏ khỏi ADMIN_EMAILS → phiên mất hiệu lực ở request kế tiếp', async () => {
+    const env = adminEnv()
+    const cookie = await sessionCookie('sess', 'other@x.com')
+    expect((await call(env, 'GET', '/api/auth/me', undefined, { Cookie: cookie })).res.status).toBe(200)
+    env.ADMIN_EMAILS = 'Trung@x.com'
+    expect((await call(env, 'GET', '/api/auth/me', undefined, { Cookie: cookie })).res.status).toBe(401)
+    expect((await call(env, 'GET', '/api/orders', undefined, { Cookie: cookie })).res.status).toBe(401)
+  })
+  it('ADMIN_EMAILS chỉ có dấu phẩy / khoảng trắng → 401 với mọi /api', async () => {
+    const env = adminEnv()
+    env.ADMIN_EMAILS = ' , ,'
+    expect((await call(env, 'GET', '/api/auth/me')).res.status).toBe(401)
+  })
   it('cookie rác / sai secret / email khác → 401', async () => {
     const env = adminEnv()
     expect((await call(env, 'GET', '/api/orders', undefined, { Cookie: '__Host-admin_session=abc' })).res.status).toBe(401)
     expect((await call(env, 'GET', '/api/orders', undefined, { Cookie: await sessionCookie('other') })).res.status).toBe(401)
-    expect((await call(env, 'GET', '/api/orders', undefined, { Cookie: await sessionCookie('sess', 'other@x.com') })).res.status).toBe(401)
+    expect((await call(env, 'GET', '/api/orders', undefined, { Cookie: await sessionCookie('sess', 'stranger@x.com') })).res.status).toBe(401)
     expect((await call(env, 'GET', '/api/auth/me', undefined, { Cookie: '__Host-admin_session=abc' })).res.status).toBe(401)
   })
   it('thiếu ADMIN_SESSION_SECRET hoặc ADMIN_EMAILS → 401 với mọi /api', async () => {
@@ -267,5 +299,250 @@ describe('chi tiết đơn nhiều file', () => {
     expect(body?.files).toEqual([f])
     expect(body?.items).toEqual([it])
     expect(body?.order.code).toBe(CODE)
+  })
+})
+
+describe('lịch sử thay đổi', () => {
+  type AuditRow = { id: number; actor: string; action: string; target: string; detail: string; notified: number | null }
+  const audits = async (env: Env) =>
+    (await env.DB.prepare('SELECT id, actor, action, target, detail, notified FROM admin_audit ORDER BY id').all<AuditRow>()).results
+  const callAs = async (env: Env, method: string, path: string, body?: unknown) =>
+    call(env, method, path, body, { Cookie: await sessionCookie('sess', 'other@x.com') })
+  // Các lần gọi Apps Script gửi tới email chủ.
+  const ownerMails = () =>
+    fetchMock.mock.calls
+      .map((c) => {
+        const sent = JSON.parse(c[1].body)
+        return typeof sent.data === 'string' ? JSON.parse(sent.data) : sent.data
+      })
+      .filter((d) => d.to === 'trung@x.com')
+
+  it('admin phụ đổi trạng thái → 1 dòng order.status, mail cho chủ, phản hồi giống hệt chủ', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    const r = await callAs(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', note: 'Bắt đầu in' })
+    expect(r.res.status).toBe(200)
+    const a = await audits(env)
+    expect(a).toHaveLength(1)
+    expect(a[0]).toMatchObject({ actor: 'other@x.com', action: 'order.status', target: CODE, notified: 1 })
+    expect(JSON.parse(a[0].detail)).toEqual({ from: 'received', to: 'printing', note: 'Bắt đầu in', customerEmailed: true })
+    const mails = ownerMails()
+    expect(mails).toHaveLength(1)
+    expect(mails[0].subject).toBe(`[In 3D Trung] other@x.com đã đổi đơn ${CODE} sang Đang in 3D`)
+    expect(mails[0].text).toContain(`${ORIGIN}/#/orders/${CODE}`)
+
+    const env2 = adminEnv()
+    await insertOrder(env2.DB, row())
+    const o = await call(env2, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', note: 'Bắt đầu in' })
+    const strip = (b: Record<string, unknown> | null) => ({ ...b, event: { ...(b?.event as object), createdAt: '' } })
+    expect(Object.keys(r.body!)).toEqual(Object.keys(o.body!))
+    expect(strip(r.body)).toEqual(strip(o.body))
+    expect([...r.res.headers]).toEqual([...o.res.headers])
+    expect((await audits(env2))[0]).toMatchObject({ actor: 'trung@x.com', notified: null })
+  })
+
+  it('admin phụ đổi trạng thái: phản hồi trả về khi mail cho chủ còn đang gửi (waitUntil)', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row({ customerEmail: null }))
+    let release!: () => void
+    fetchMock.mockImplementation(() => new Promise<Response>((r) => (release = () => r(new Response('{"ok":true}')))))
+    const ctx = fakeCtx()
+    const res = await handler.fetch(
+      new Request(ORIGIN + `/api/orders/${CODE}/status`, {
+        method: 'POST',
+        headers: { Cookie: await sessionCookie('sess', 'other@x.com'), Origin: ORIGIN, 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'paid' }),
+      }),
+      env,
+      ctx,
+    )
+    expect(res.status).toBe(200)
+    expect((await audits(env))[0]).toMatchObject({ action: 'order.status', notified: null })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    release()
+    await ctx.flush()
+    expect((await audits(env))[0].notified).toBe(1)
+  })
+
+  it('Apps Script lỗi khi gửi mail cho chủ → vẫn 200, phản hồi như thường, notified 0', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row({ customerEmail: null }))
+    fetchMock.mockRejectedValue(new Error('timeout'))
+    const r = await callAs(env, 'POST', `/api/orders/${CODE}/status`, { status: 'paid' })
+    expect(r.res.status).toBe(200)
+    expect(Object.keys(r.body!)).toEqual(['ok', 'event'])
+    expect(r.body?.event).toMatchObject({ status: 'paid', emailSent: null })
+    const a = await audits(env)
+    expect(a[0]).toMatchObject({ action: 'order.status', notified: 0 })
+    expect(JSON.parse(a[0].detail).customerEmailed).toBe(false)
+  })
+
+  it('không có APPS_SCRIPT_URL → vẫn 200, notified 0', async () => {
+    const env = { ...adminEnv(), APPS_SCRIPT_URL: '' }
+    await insertOrder(env.DB, row())
+    const r = await callAs(env, 'POST', `/api/orders/${CODE}/status`, { status: 'paid' })
+    expect(r.res.status).toBe(200)
+    expect((await audits(env))[0].notified).toBe(0)
+  })
+
+  it('admin phụ xoá đơn → đơn mất, dòng order.delete có ảnh chụp đơn', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row({ estimate: JSON.stringify({ total: 125000 }), status: 'paid' }))
+    const r = await callAs(env, 'DELETE', `/api/orders/${CODE}`, { confirm: CODE })
+    expect(r.res.status).toBe(200)
+    expect(r.body).toEqual({ ok: true })
+    expect((await call(env, 'GET', `/api/orders/${CODE}`)).res.status).toBe(404)
+    const a = await audits(env)
+    expect(a).toHaveLength(1)
+    expect(a[0]).toMatchObject({ actor: 'other@x.com', action: 'order.delete', target: CODE, notified: 1 })
+    expect(JSON.parse(a[0].detail)).toEqual({
+      code: CODE, customerName: 'Nguyễn An', customerPhone: '0913014605', status: 'paid', total: 125000,
+      createdAt: '2025-01-01T00:00:00.000Z',
+    })
+    const mails = ownerMails()
+    expect(mails).toHaveLength(1)
+    expect(mails[0].subject).toBe(`[In 3D Trung] other@x.com đã xoá đơn ${CODE}`)
+    expect(mails[0].text).not.toContain('#/orders/')
+  })
+
+  it('chủ xoá đơn không có tạm tính → total null, notified NULL', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    await call(env, 'DELETE', `/api/orders/${CODE}`, { confirm: CODE })
+    const a = await audits(env)
+    expect(JSON.parse(a[0].detail).total).toBeNull()
+    expect(a[0].notified).toBeNull()
+  })
+
+  it('tạo / sửa màu → color.create / color.update có before/after', async () => {
+    const env = adminEnv()
+    const c = await callAs(env, 'POST', '/api/colors', { name: 'Xanh', hex: '#00ff00' })
+    expect(c.res.status).toBe(200)
+    const p = await callAs(env, 'PATCH', '/api/colors/3', { hex: '#ff0000', active: 0 })
+    expect(p.body?.color).toMatchObject({ id: 3, hex: '#ff0000', active: 0 })
+    const a = await audits(env)
+    expect(a.map((x) => x.action)).toEqual(['color.create', 'color.update'])
+    expect(a[0]).toMatchObject({ target: String(c.body?.color.id), notified: 1 })
+    expect(JSON.parse(a[0].detail)).toEqual({ name: 'Xanh', hex: '#00ff00' })
+    expect(a[1].target).toBe('3')
+    expect(JSON.parse(a[1].detail)).toEqual({
+      before: { name: 'Đỏ', hex: '#c62828', active: 1, sort: 3 },
+      after: { name: 'Đỏ', hex: '#ff0000', active: 0, sort: 3 },
+    })
+    expect(ownerMails().map((m) => m.subject)).toEqual([
+      '[In 3D Trung] other@x.com đã thêm màu Xanh',
+      '[In 3D Trung] other@x.com đã sửa màu Đỏ',
+    ])
+  })
+
+  it('POST /api/colors/swap → đổi sort hai màu, đúng 1 dòng color.reorder, đúng 1 mail', async () => {
+    const env = adminEnv()
+    const r = await callAs(env, 'POST', '/api/colors/swap', { a: 3, b: 4 })
+    expect(r.res.status).toBe(200)
+    expect(r.body).toEqual({
+      ok: true,
+      a: { id: 3, name: 'Đỏ', hex: '#c62828', sort: 4, active: 1 },
+      b: { id: 4, name: 'Nâu', hex: '#6d4c41', sort: 3, active: 1 },
+    })
+    const list = (await call(env, 'GET', '/api/colors')).body
+    expect(list?.colors.map((c: { id: number }) => c.id)).toEqual([1, 2, 4, 3])
+    const a = await audits(env)
+    expect(a).toHaveLength(1)
+    expect(a[0]).toMatchObject({ action: 'color.reorder', notified: 1 })
+    expect(JSON.parse(a[0].detail)).toEqual({
+      a: { id: 3, name: 'Đỏ', sortBefore: 3, sortAfter: 4 },
+      b: { id: 4, name: 'Nâu', sortBefore: 4, sortAfter: 3 },
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(ownerMails()[0].subject).toBe('[In 3D Trung] other@x.com đã đổi thứ tự màu Đỏ và Nâu')
+  })
+
+  it('swap sai dữ liệu → 400, màu không tồn tại → 404, không đổi gì', async () => {
+    const env = adminEnv()
+    expect((await callAs(env, 'POST', '/api/colors/swap', { a: 3 })).res.status).toBe(400)
+    expect((await callAs(env, 'POST', '/api/colors/swap', { a: 3, b: 3 })).res.status).toBe(400)
+    expect((await callAs(env, 'POST', '/api/colors/swap', { a: '3', b: 4 })).res.status).toBe(400)
+    expect((await callAs(env, 'POST', '/api/colors/swap', { a: 3, b: 99 })).res.status).toBe(404)
+    const list = (await call(env, 'GET', '/api/colors')).body
+    expect(list?.colors.map((c: { sort: number }) => c.sort)).toEqual([1, 2, 3, 4])
+    expect(await audits(env)).toHaveLength(0)
+  })
+
+  it('thao tác lỗi (trạng thái sai, đơn không có, confirm sai, màu sai) → không có dòng lịch sử', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    expect((await callAs(env, 'POST', `/api/orders/${CODE}/status`, { status: 'xyz' })).res.status).toBe(400)
+    expect((await callAs(env, 'POST', '/api/orders/P3D-250101-ZZZZ/status', { status: 'paid' })).res.status).toBe(404)
+    expect((await callAs(env, 'DELETE', `/api/orders/${CODE}`, { confirm: 'nope' })).res.status).toBe(400)
+    expect((await callAs(env, 'DELETE', '/api/orders/P3D-250101-ZZZZ', { confirm: 'P3D-250101-ZZZZ' })).res.status).toBe(404)
+    expect((await callAs(env, 'POST', '/api/colors', { name: '', hex: '#00ff00' })).res.status).toBe(400)
+    expect((await callAs(env, 'PATCH', '/api/colors/2', { hex: 'zzz' })).res.status).toBe(400)
+    expect((await callAs(env, 'PATCH', '/api/colors/99', { name: 'A' })).res.status).toBe(404)
+    expect(await audits(env)).toHaveLength(0)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('GET /api/audit (chỉ chủ)', () => {
+  const secondCookie = async () => ({ Cookie: await sessionCookie('sess', 'other@x.com') })
+  const seed = async (env: Env, n: number) => {
+    for (let i = 1; i <= n; i++) {
+      await env.DB.prepare('INSERT INTO admin_audit (at, actor, action, target, detail, notified) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(`2026-11-30T00:${String(i % 60).padStart(2, '0')}:00.000Z`, 'other@x.com', 'order.status', CODE, JSON.stringify({ from: 'received', to: 'paid', n: i }), i === 1 ? 0 : null)
+        .run()
+    }
+  }
+
+  it('admin phụ → 404 và body y hệt route không tồn tại', async () => {
+    const env = adminEnv()
+    await seed(env, 2)
+    const unknown = await call(env, 'GET', '/api/khong-co')
+    const r = await call(env, 'GET', '/api/audit', undefined, await secondCookie())
+    expect(r.res.status).toBe(404)
+    expect(r.res.status).toBe(unknown.res.status)
+    expect(await r.res.clone().text()).toBe(await unknown.res.clone().text())
+  })
+
+  it('chủ → mới nhất trước, detail đã parse, notified giữ nguyên', async () => {
+    const env = adminEnv()
+    await seed(env, 3)
+    const r = await call(env, 'GET', '/api/audit')
+    expect(r.res.status).toBe(200)
+    expect(r.body).toMatchObject({ ok: true, page: 1, pageSize: 50, total: 3 })
+    expect(r.body!.entries.map((e: { detail: { n: number } }) => e.detail.n)).toEqual([3, 2, 1])
+    expect(r.body!.entries[2]).toMatchObject({ actor: 'other@x.com', action: 'order.status', target: CODE, notified: 0, detail: { from: 'received', to: 'paid', n: 1 } })
+    expect(r.body!.entries[0].notified).toBeNull()
+  })
+
+  it('phân trang 50 dòng; page lỗi → trang 1', async () => {
+    const env = adminEnv()
+    await seed(env, 55)
+    const p1 = await call(env, 'GET', '/api/audit?page=1')
+    const p2 = await call(env, 'GET', '/api/audit?page=2')
+    expect(p1.body!.entries).toHaveLength(50)
+    expect(p2.body!.entries).toHaveLength(5)
+    expect(p2.body).toMatchObject({ page: 2, total: 55 })
+    expect(p2.body!.entries[4].detail.n).toBe(1)
+    for (const bad of ['abc', '0', '-3']) {
+      const r = await call(env, 'GET', `/api/audit?page=${bad}`)
+      expect(r.body).toMatchObject({ page: 1 })
+      expect(r.body!.entries).toHaveLength(50)
+    }
+  })
+
+  it('page quá lớn (Infinity, vượt số nguyên an toàn) → trang 1, không 500', async () => {
+    const env = adminEnv()
+    await seed(env, 3)
+    for (const bad of ['1e400', '1e300', '9007199254740993']) {
+      const r = await call(env, 'GET', `/api/audit?page=${bad}`)
+      expect(r.res.status).toBe(200)
+      expect(r.body).toMatchObject({ page: 1, total: 3 })
+    }
+  })
+
+  it('phương thức khác GET → như route không tồn tại, kể cả với chủ', async () => {
+    const env = adminEnv()
+    expect((await call(env, 'POST', '/api/audit', {})).res.status).toBe(404)
+    expect((await call(env, 'DELETE', '/api/audit', {})).res.status).toBe(404)
   })
 })

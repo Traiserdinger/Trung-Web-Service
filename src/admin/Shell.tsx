@@ -2,14 +2,15 @@ import type { ReactNode } from 'react'
 import { ThemeToggle } from '../components/site/ThemeToggle.tsx'
 import { ChipGlyph } from '../components/site/Wordmark.tsx'
 import { useStats } from './statsContext.ts'
-import { IconLogout, IconOrders, IconOverview, IconSpool } from './ui/icons.tsx'
+import { IconHistory, IconLogout, IconOrders, IconOverview, IconSpool } from './ui/icons.tsx'
 
-export type Section = 'overview' | 'orders' | 'colors'
+export type Section = 'overview' | 'orders' | 'colors' | 'history'
 
 const LINKS = [
   { id: 'overview', href: '#/', label: 'Tổng quan', Icon: IconOverview },
   { id: 'orders', href: '#/orders', label: 'Đơn hàng', Icon: IconOrders },
   { id: 'colors', href: '#/colors', label: 'Màu nhựa', Icon: IconSpool },
+  { id: 'history', href: '#/history', label: 'Lịch sử', Icon: IconHistory },
 ] as const
 
 export function Brand() {
@@ -28,7 +29,20 @@ export function Brand() {
  * Một cây DOM cho cả hai cỡ màn hình. Máy tính: menu trái 240px.
  * Điện thoại: logo và nút ở thanh trên, menu thành thanh tab cố định dưới đáy.
  */
-export function Shell({ section, onLogout, children }: { section: Section; onLogout: () => void; children: ReactNode }) {
+export function Shell({
+  section,
+  owner,
+  onLogout,
+  children,
+}: {
+  section: Section
+  // true khi người đăng nhập là chủ (email đầu tiên trong ADMIN_EMAILS).
+  owner: boolean
+  onLogout: () => void
+  children: ReactNode
+}) {
+  // Mục Lịch sử chỉ dành cho chủ.
+  const links = LINKS.filter((l) => l.id !== 'history' || owner)
   const attention = useStats()?.stats?.attention.length ?? 0
   return (
     <div className="min-h-screen bg-studio text-ink md:grid md:grid-cols-[240px_minmax(0,1fr)]">
@@ -38,8 +52,8 @@ export function Shell({ section, onLogout, children }: { section: Section; onLog
           aria-label="Mục quản trị"
           className="fixed inset-x-0 bottom-0 z-30 border-t border-mist bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:static md:mt-10 md:flex-1 md:border-0 md:bg-transparent md:pb-0 md:backdrop-blur-none"
         >
-          <ul className="grid grid-cols-3 md:block md:space-y-1">
-            {LINKS.map(({ id, href, label, Icon }) => {
+          <ul className={`grid ${links.length === 4 ? 'grid-cols-4' : 'grid-cols-3'} md:block md:space-y-1`}>
+            {links.map(({ id, href, label, Icon }) => {
               const active = section === id
               return (
                 <li key={id}>

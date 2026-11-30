@@ -11,7 +11,7 @@ const order: api.OrderRow = {
   customerName: 'An', customerPhone: '0901234567', customerEmail: 'an@example.com', customerNote: null,
   settings: null, dims: null, surfaceArea: null, volume: null, scale: null, estimate: null, colorId: 1,
   colorName: 'Đen', colorHex: '#1f1f1f', fileName: 'a.stl', fileSize: 10, fileDelivery: 'drive', fileStatus: 'saved',
-  driveUrl: 'javascript:alert(1)', fingerprint: null, status: 'received', statusUpdatedAt: '2026-11-24T01:00:00Z',
+  driveUrl: 'javascript:alert(1)', fingerprint: null, deliveryMethod: 'staff', pickupStore: null, deliveryAddress: null, status: 'received', statusUpdatedAt: '2026-11-24T01:00:00Z',
 }
 const ev0: api.OrderEvent = { id: 1, orderCode: order.code, status: 'received', note: null, createdAt: '2026-11-24T01:00:00Z', emailSent: null }
 
@@ -59,4 +59,20 @@ it('đổi code mà tải lỗi → không còn hiện đơn cũ', async () => {
   expect(await screen.findByText('Lỗi 404')).toBeInTheDocument()
   expect(screen.queryByText('Dòng thời gian')).toBeNull()
   expect(screen.queryByText(order.code)).toBeNull()
+})
+
+it('đơn giao bởi nhân viên chưa có địa chỉ → hiện dòng Nhận hàng', async () => {
+  vi.mocked(api.getOrder).mockResolvedValue({ order, events: [ev0], files: [], items: [] })
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+  expect(screen.getByText('Nhận hàng')).toBeInTheDocument()
+  expect(screen.getByText('Nhân viên giao hàng · Chưa có địa chỉ')).toBeInTheDocument()
+})
+
+it('đơn nhận tại cửa hàng Đinh Hòa → hiện địa chỉ cửa hàng', async () => {
+  const pickup = { ...order, deliveryMethod: 'pickup', pickupStore: 'dinh-hoa' }
+  vi.mocked(api.getOrder).mockResolvedValue({ order: pickup, events: [ev0], files: [], items: [] })
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+  expect(screen.getByText('Nhận tại cửa hàng · 26 Đinh Hòa, Phường Phú Định, TP.HCM')).toBeInTheDocument()
 })

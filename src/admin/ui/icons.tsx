@@ -91,3 +91,14 @@ export function IconDown({ className = 'h-4 w-4' }: { className?: string }) {
     </svg>
   )
 }
+
+export function IconHistory({ className = 'h-5 w-5' }: { className?: string }) {
+  // đồng hồ với mũi tên quay lại
+  return (
+    <svg {...base} className={className}>
+      <path d="M4 12a8 8 0 1 0 2.5-5.8" />
+      <path d="M4 4.5v3.7h3.7" />
+      <path d="M12 8v4.2l2.8 1.8" />
+    </svg>
+  )
+}

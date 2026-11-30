@@ -54,6 +54,16 @@ export function createFakeD1(opts: { upTo?: string } = {}): D1Database {
       return { results: rows.map((r) => ({ ...r })), success: true, meta: {} }
     }
     async run() {
+      // Như D1: câu có RETURNING trả các dòng trong results (kể cả khi chạy trong batch).
+      if (/\bRETURNING\b/i.test(this.sql)) {
+        const rows = db.prepare(this.sql).all(...this.args) as Record<string, unknown>[]
+        const m = db.prepare('SELECT changes() AS c, last_insert_rowid() AS id').get() as { c: number; id: number }
+        return {
+          success: true,
+          results: rows.map((r) => ({ ...r })),
+          meta: { changes: Number(m.c), last_row_id: Number(m.id) },
+        }
+      }
       const r = db.prepare(this.sql).run(...this.args)
       return {
         success: true,

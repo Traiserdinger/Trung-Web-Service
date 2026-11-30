@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { describeDelivery } from '../../shared/delivery.ts'
 import { formatDuration, formatVnd } from '../../utils/format.ts'
 import type { OrderRow } from '../adminApi.ts'
 import { fileSize, num, parseObj, vnDateTime, vnNum } from '../format.ts'
@@ -84,6 +85,7 @@ export function OrderFacts({ o }: { o: OrderRow }) {
           r('Tên', o.customerName),
           r('SĐT', <a href={`tel:${o.customerPhone}`} className="tnum text-solder hover:underline">{o.customerPhone}</a>),
           r('Email', o.customerEmail),
+          r('Nhận hàng', describeDelivery(o)),
           r('Ghi chú của khách', o.customerNote),
           ...(o.orderType === 'consult' ? [r('Lý do tư vấn', reasons(o.consultReasons))] : []),
           r('Ngày tạo', <span className="tnum">{vnDateTime(o.createdAt)}</span>),

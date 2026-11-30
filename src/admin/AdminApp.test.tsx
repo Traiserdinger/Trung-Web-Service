@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import * as api from './adminApi.ts'
 import { AdminApp } from './AdminApp.tsx'
 
-vi.mock('./adminApi.ts', async (orig) => ({ ...(await orig<typeof api>()), checkSession: vi.fn(), logout: vi.fn(), requestCode: vi.fn(), verifyCode: vi.fn(), listOrders: vi.fn(), getOrder: vi.fn(), listColors: vi.fn(), getStats: vi.fn() }))
+vi.mock('./adminApi.ts', async (orig) => ({ ...(await orig<typeof api>()), checkSession: vi.fn(), logout: vi.fn(), requestCode: vi.fn(), verifyCode: vi.fn(), listOrders: vi.fn(), getOrder: vi.fn(), listColors: vi.fn(), getStats: vi.fn(), listAudit: vi.fn() }))
 
 const emptyList = { orders: [], total: 0, page: 1, pageSize: 30 }
 const stats: api.Stats = {
@@ -15,17 +15,18 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(api.getStats).mockResolvedValue(stats)
   window.location.hash = ''
+  localStorage.clear()
 })
 
-it("checkSession false → hiện 'Đăng nhập quản trị'", async () => {
-  vi.mocked(api.checkSession).mockResolvedValue(false)
+it("checkSession null → hiện 'Đăng nhập quản trị'", async () => {
+  vi.mocked(api.checkSession).mockResolvedValue(null)
   render(<AdminApp />)
   expect(await screen.findByRole('heading', { name: 'Đăng nhập quản trị' })).toBeInTheDocument()
   expect(api.listOrders).not.toHaveBeenCalled()
 })
 
 it('không có hash → mặc định là Tổng quan, menu đánh dấu đúng mục', async () => {
-  vi.mocked(api.checkSession).mockResolvedValue(true)
+  vi.mocked(api.checkSession).mockResolvedValue({ owner: true })
   render(<AdminApp />)
   expect(await screen.findByRole('heading', { name: 'Tổng quan', level: 1 })).toBeInTheDocument()
   expect(await screen.findByRole('link', { name: 'Đã nhận đơn: 3 đơn' })).toBeInTheDocument()
@@ -35,7 +36,7 @@ it('không có hash → mặc định là Tổng quan, menu đánh dấu đúng 
 
 it('#/orders → danh sách đơn, tab có số đếm từ stats', async () => {
   window.location.hash = '#/orders'
-  vi.mocked(api.checkSession).mockResolvedValue(true)
+  vi.mocked(api.checkSession).mockResolvedValue({ owner: true })
   vi.mocked(api.listOrders).mockResolvedValue(emptyList)
   render(<AdminApp />)
   expect(await screen.findByText('Không có đơn nào.')).toBeInTheDocument()
@@ -45,7 +46,7 @@ it('#/orders → danh sách đơn, tab có số đếm từ stats', async () => 
 
 it('#/orders?status=paid → lọc sẵn theo trạng thái', async () => {
   window.location.hash = '#/orders?status=paid'
-  vi.mocked(api.checkSession).mockResolvedValue(true)
+  vi.mocked(api.checkSession).mockResolvedValue({ owner: true })
   vi.mocked(api.listOrders).mockResolvedValue(emptyList)
   render(<AdminApp />)
   await vi.waitFor(() => expect(api.listOrders).toHaveBeenCalledWith({ status: 'paid', q: '', page: 1 }))
@@ -54,7 +55,7 @@ it('#/orders?status=paid → lọc sẵn theo trạng thái', async () => {
 it('trang con gặp SESSION_EXPIRED → LoginPage, giữ hash; đăng nhập lại → chi tiết đơn đó', async () => {
   const code = 'P3D-261124-AAAA'
   window.location.hash = `#/orders/${code}`
-  vi.mocked(api.checkSession).mockResolvedValue(true)
+  vi.mocked(api.checkSession).mockResolvedValue({ owner: true })
   vi.mocked(api.getOrder).mockRejectedValueOnce(new Error(api.SESSION_EXPIRED))
   vi.mocked(api.requestCode).mockResolvedValue('ok')
   vi.mocked(api.verifyCode).mockResolvedValue()
@@ -62,6 +63,7 @@ it('trang con gặp SESSION_EXPIRED → LoginPage, giữ hash; đăng nhập l�
   expect(await screen.findByRole('heading', { name: 'Đăng nhập quản trị' })).toBeInTheDocument()
   expect(window.location.hash).toBe(`#/orders/${code}`)
   vi.mocked(api.getOrder).mockImplementation(() => new Promise(() => {}))
+  await userEvent.type(screen.getByLabelText('Email quản trị'), 'a@x.com')
   await userEvent.click(screen.getByRole('button', { name: 'Gửi mã tới email' }))
   await userEvent.type(await screen.findByLabelText('Mã 6 số'), '123456')
   await userEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }))
@@ -70,11 +72,44 @@ it('trang con gặp SESSION_EXPIRED → LoginPage, giữ hash; đăng nhập l�
 })
 
 it('Đăng xuất → logout gọi, hiện LoginPage', async () => {
-  vi.mocked(api.checkSession).mockResolvedValue(true)
+  vi.mocked(api.checkSession).mockResolvedValue({ owner: true })
   vi.mocked(api.listOrders).mockResolvedValue(emptyList)
   vi.mocked(api.logout).mockResolvedValue()
   render(<AdminApp />)
   await userEvent.click(await screen.findByRole('button', { name: 'Đăng xuất' }))
   expect(api.logout).toHaveBeenCalledTimes(1)
   expect(await screen.findByRole('heading', { name: 'Đăng nhập quản trị' })).toBeInTheDocument()
+})
+
+it('đăng nhập xong → hỏi lại checkSession; admin phụ vào Tổng quan', async () => {
+  vi.mocked(api.checkSession).mockResolvedValueOnce(null).mockResolvedValueOnce({ owner: false })
+  vi.mocked(api.requestCode).mockResolvedValue('ok')
+  vi.mocked(api.verifyCode).mockResolvedValue()
+  render(<AdminApp />)
+  await userEvent.type(await screen.findByLabelText('Email quản trị'), 'b@y.com')
+  await userEvent.click(screen.getByRole('button', { name: 'Gửi mã tới email' }))
+  await userEvent.type(await screen.findByLabelText('Mã 6 số'), '123456')
+  await userEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }))
+  expect(api.verifyCode).toHaveBeenCalledWith('b@y.com', '123456')
+  expect(await screen.findByRole('heading', { name: 'Tổng quan', level: 1 })).toBeInTheDocument()
+  expect(api.checkSession).toHaveBeenCalledTimes(2)
+})
+
+it('admin phụ: không có link Lịch sử, #/history hiện Tổng quan và không gọi listAudit', async () => {
+  window.location.hash = '#/history'
+  vi.mocked(api.checkSession).mockResolvedValue({ owner: false })
+  render(<AdminApp />)
+  expect(await screen.findByRole('heading', { name: 'Tổng quan', level: 1 })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Lịch sử' })).toBeNull()
+  expect(api.listAudit).not.toHaveBeenCalled()
+})
+
+it('chủ: có link Lịch sử, #/history hiện trang lịch sử', async () => {
+  window.location.hash = '#/history'
+  vi.mocked(api.checkSession).mockResolvedValue({ owner: true })
+  vi.mocked(api.listAudit).mockResolvedValue({ entries: [], page: 1, pageSize: 50, total: 0 })
+  render(<AdminApp />)
+  expect(await screen.findByRole('heading', { name: 'Lịch sử', level: 1 })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Lịch sử' })).toHaveAttribute('aria-current', 'page')
+  expect(api.listAudit).toHaveBeenCalledWith(1)
 })

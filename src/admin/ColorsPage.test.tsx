@@ -26,12 +26,30 @@ it('đổi màu → patchColor(id,{hex}); thêm màu hợp lệ → createColor'
   expect(await screen.findByText('Xanh')).toBeInTheDocument()
 })
 
-it('đổi thứ tự lỗi một nửa → tải lại danh sách và hiện lỗi', async () => {
-  const white: api.AdminColor = { id: 2, name: 'Trắng', hex: '#f2f2f0', sort: 2, active: 1 }
+const white: api.AdminColor = { id: 2, name: 'Trắng', hex: '#f2f2f0', sort: 2, active: 1 }
+
+it('đưa xuống / lên → gọi swapColors một lần, không gọi patchColor, đổi chỗ trên màn hình', async () => {
   vi.mocked(api.listColors).mockReset().mockResolvedValue({ colors: [black, white] })
   vi.mocked(api.patchColor).mockReset()
-    .mockResolvedValueOnce({ color: { ...black, sort: 2 } })
-    .mockRejectedValueOnce(new Error('Lỗi 500'))
+  vi.mocked(api.swapColors).mockReset().mockResolvedValue({ a: { ...black, sort: 2 }, b: { ...white, sort: 1 } })
+  const u = userEvent.setup()
+  render(<ColorsPage />)
+  await u.click(await screen.findByRole('button', { name: 'Đưa Đen xuống' }))
+  expect(api.swapColors).toHaveBeenCalledTimes(1)
+  expect(api.swapColors).toHaveBeenCalledWith(1, 2)
+  expect(api.patchColor).not.toHaveBeenCalled()
+  expect(await screen.findByRole('button', { name: 'Đưa Trắng xuống' })).toBeInTheDocument()
+
+  vi.mocked(api.swapColors).mockClear().mockResolvedValue({ a: { ...black, sort: 1 }, b: { ...white, sort: 2 } })
+  await u.click(screen.getByRole('button', { name: 'Đưa Đen lên' }))
+  expect(api.swapColors).toHaveBeenCalledTimes(1)
+  expect(api.swapColors).toHaveBeenCalledWith(1, 2)
+  expect(api.patchColor).not.toHaveBeenCalled()
+})
+
+it('đổi thứ tự lỗi → tải lại danh sách và hiện lỗi', async () => {
+  vi.mocked(api.listColors).mockReset().mockResolvedValue({ colors: [black, white] })
+  vi.mocked(api.swapColors).mockReset().mockRejectedValueOnce(new Error('Lỗi 500'))
   const u = userEvent.setup()
   render(<ColorsPage />)
   await u.click(await screen.findByRole('button', { name: 'Đưa Đen xuống' }))

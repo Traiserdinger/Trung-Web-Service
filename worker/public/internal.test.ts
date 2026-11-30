@@ -11,6 +11,7 @@ const row: OrderRow = {
   dims: null, surfaceArea: null, volume: null, scale: 1, estimate: null, colorId: 1, colorName: 'Đen',
   colorHex: '#1f1f1f', fileName: 'a.stl', fileSize: 1, fileDelivery: 'upload', fileStatus: 'pending',
   driveUrl: null, fingerprint: 'f', status: 'received', statusUpdatedAt: '2025-01-01T00:00:00.000Z',
+  deliveryMethod: 'staff', pickupStore: null, deliveryAddress: null,
 }
 const fileRow: OrderFileRow = {
   orderCode: row.code, fileNo: 1, role: 'source', fileName: 'a.stl', fileSize: 1, fileType: 'stl',

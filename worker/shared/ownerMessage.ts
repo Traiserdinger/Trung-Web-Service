@@ -1,3 +1,4 @@
+import { describeDelivery } from '../../src/shared/delivery.ts'
 import type { OrderFileRow, OrderItemRow, OrderRow } from './orderRepo.ts'
 
 // Port của formatMessage_ trong apps-script/Code.gs: dòng Drive đổi thành Admin, thêm dòng Màu.
@@ -74,6 +75,7 @@ export function formatOwnerMessage(
     'Khách: ' + oneLine(o.customerName) + ', ' + oneLine(o.customerPhone) +
       (o.customerEmail ? ', ' + oneLine(o.customerEmail) : ''),
   )
+  lines.push('Nhận hàng: ' + oneLine(describeDelivery(o)))
   if (items.length > 0) {
     // Đơn nhiều món: thông số riêng nằm ở từng dòng món bên dưới.
     lines.push(`Nhựa ${oneLine(s.material)}, lớp ${r1(s.layerHeight)} mm`)

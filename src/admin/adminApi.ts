@@ -1,4 +1,5 @@
 import type { OrderStatus } from '../shared/orderStatus.ts'
+import type { AuditAction } from '../shared/audit.ts'
 
 // Khớp worker/shared/orderRepo.ts; placements/footprint là chuỗi JSON.
 export interface OrderFileRow {
@@ -63,6 +64,9 @@ export interface OrderRow extends Omit<OrderListItem, 'orderType'> {
   fileDelivery: string | null
   driveUrl: string | null
   fingerprint: string | null
+  deliveryMethod: string
+  pickupStore: string | null
+  deliveryAddress: string | null
 }
 
 export interface OrderEvent {
@@ -141,23 +145,28 @@ export const createColor = (name: string, hex: string) =>
 export const patchColor = (id: number, patch: Partial<Pick<AdminColor, 'name' | 'hex' | 'sort'>> & { active?: boolean }) =>
   call<{ color: AdminColor }>(`/api/colors/${id}`, { method: 'PATCH', body: patch })
 
-export const requestCode = async () =>
-  (await call<{ message: string }>('/api/auth/request-code', { method: 'POST', body: {} }, true)).message
+// Đổi thứ tự hai màu trong một lần gọi; trả hai màu sau khi đổi.
+export const swapColors = (a: number, b: number) =>
+  call<{ a: AdminColor; b: AdminColor }>('/api/colors/swap', { method: 'POST', body: { a, b } })
 
-export const verifyCode = async (code: string) => {
-  await call<{ ok: true }>('/api/auth/verify', { method: 'POST', body: { code } }, true)
+export const requestCode = async (email: string) =>
+  (await call<{ message: string }>('/api/auth/request-code', { method: 'POST', body: { email } }, true)).message
+
+export const verifyCode = async (email: string, code: string) => {
+  await call<{ ok: true }>('/api/auth/verify', { method: 'POST', body: { email, code } }, true)
 }
 
 export const logout = async () => {
   await call<{ ok: true }>('/api/auth/logout', { method: 'POST', body: {} }, true)
 }
 
-export async function checkSession(): Promise<boolean> {
+// null: chưa đăng nhập (hoặc lỗi mạng); owner chỉ true khi server trả đúng owner: true.
+export async function checkSession(): Promise<{ owner: boolean } | null> {
   try {
-    await call<{ ok: true }>('/api/auth/me', undefined, true)
-    return true
+    const r = await call<{ ok: true; owner?: unknown }>('/api/auth/me', undefined, true)
+    return { owner: r.owner === true }
   } catch {
-    return false
+    return null
   }
 }
 
@@ -170,3 +179,18 @@ export interface Stats {
 }
 
 export const getStats = () => call<Stats>('/api/stats')
+
+// Một dòng lịch sử thay đổi (chỉ chủ xem được); detail đã được server parse.
+export interface AuditRow {
+  id: number
+  at: string
+  actor: string
+  action: AuditAction
+  target: string
+  detail: Record<string, unknown>
+  // null: chủ tự làm, không cần báo; 1: đã gửi mail; 0: chưa gửi được mail.
+  notified: number | null
+}
+
+export const listAudit = (page: number) =>
+  call<{ entries: AuditRow[]; page: number; pageSize: number; total: number }>(`/api/audit?page=${page}`)

@@ -8,6 +8,7 @@ const order = {
   code: 'P3D-1', createdAt: '2026-11-24T01:00:00Z', colorName: 'Đen',
   settings: JSON.stringify({ material: 'PLA', layerHeight: 0.2 }),
   estimate: JSON.stringify({ grams: 42, timeSec: 5400 }),
+  deliveryMethod: 'pickup', pickupStore: 'dinh-hoa', deliveryAddress: null,
 } as OrderRow
 
 const file = (o: Partial<OrderFileRow>): OrderFileRow => ({
@@ -68,4 +69,9 @@ it('fileLabel turns pending into Chưa nhận file after 30 minutes', () => {
   expect(fileLabel(p, t0, now + 31 * 60_000)).toBe('Chưa nhận file')
   expect(fileLabel({ fileStatus: 'saved', fileDelivery: 'upload' }, t0, now)).toBe('Đã lưu')
   expect(fileLabel({ fileStatus: 'zalo', fileDelivery: 'zalo' }, t0, now)).toBe('Gửi qua Zalo')
+})
+
+it('hiện cách nhận hàng trên phiếu in', () => {
+  render(<PrintSheet order={order} files={[file({})]} items={[item({})]} />)
+  expect(screen.getByText('Nhận hàng: Nhận tại cửa hàng · 26 Đinh Hòa, Phường Phú Định, TP.HCM')).toBeInTheDocument()
 })

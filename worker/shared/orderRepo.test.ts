@@ -12,7 +12,8 @@ const row = (over: Partial<OrderRow> = {}): OrderRow => ({
   customerName: 'A', customerPhone: '0913014605', customerEmail: null, customerNote: null, settings: '{}',
   dims: null, surfaceArea: null, volume: null, scale: 1, estimate: null, colorId: 1, colorName: 'Đen',
   colorHex: '#1f1f1f', fileName: 'a.stl', fileSize: 1, fileDelivery: 'upload', fileStatus: 'pending',
-  driveUrl: null, fingerprint: 'f', status: 'received', statusUpdatedAt: '2025-01-01T00:00:00.000Z', ...over,
+  driveUrl: null, fingerprint: 'f', status: 'received', statusUpdatedAt: '2025-01-01T00:00:00.000Z',
+  deliveryMethod: 'staff', pickupStore: null, deliveryAddress: null, ...over,
 })
 const file = (fileNo: number, over: Partial<OrderFileRow> = {}): OrderFileRow => ({
   orderCode: CODE, fileNo, role: 'source', fileName: `f${fileNo}.stl`, fileSize: 100, fileType: 'stl',
@@ -62,7 +63,32 @@ describe('migration 0004', () => {
   it('backfills an order written after 0003 without child rows, and leaves the others alone', async () => {
     const db = createFakeD1({ upTo: '0003' })
     // đơn có đủ file/món (ghi bởi bản mới)
-    await insertOrder(db, row(), twoSourcesAndPlate(), [item(1, 1), item(2, 2)])
+    // (DB dừng ở 0003 nên chưa có cột 0005: ghi bằng SQL thuần, không qua insertOrder)
+    await db
+      .prepare(
+        `INSERT INTO orders (code, created_at, order_type, customer_name, customer_phone, status, status_updated_at)
+         VALUES (?, '2025-01-01T00:00:00.000Z', 'quote', 'A', '0913014605', 'received', 'x')`,
+      )
+      .bind(CODE)
+      .run()
+    for (const n of [0, 1, 2]) {
+      await db
+        .prepare(
+          `INSERT INTO order_files (order_code, file_no, role, file_name, file_size, file_type, file_delivery, file_status)
+           VALUES (?, ?, ?, 'f.stl', 1, 'stl', 'upload', 'pending')`,
+        )
+        .bind(CODE, n, n === 0 ? 'plate' : 'source')
+        .run()
+    }
+    for (const n of [1, 2]) {
+      await db
+        .prepare(
+          `INSERT INTO order_items (order_code, item_no, file_no, name, dims, volume, surface_area, scale,
+            infill_percent, wall_loops, support, quantity) VALUES (?, ?, ?, 'f.stl', '{}', 5, 6, 1, 20, 2, 0, 1)`,
+        )
+        .bind(CODE, n, n)
+        .run()
+    }
     // đơn do bản Worker cũ ghi sau 0003: chỉ có dòng orders
     await db
       .prepare(
@@ -89,6 +115,52 @@ describe('migration 0004', () => {
     applyMigration(db, '0004')
     expect(await listOrderFiles(db, 'P3D-250101-LATE')).toHaveLength(1)
     expect(await listOrderItems(db, 'P3D-250101-LATE')).toHaveLength(1)
+  })
+})
+
+describe('migration 0005', () => {
+  it('đơn có sẵn trước 0005 thành staff, không địa chỉ', async () => {
+    const db = createFakeD1({ upTo: '0004' })
+    await db
+      .prepare(
+        `INSERT INTO orders (code, created_at, order_type, customer_name, customer_phone, status, status_updated_at)
+         VALUES (?, '2025-01-01T00:00:00.000Z', 'quote', 'A', '0913014605', 'received', 'x')`,
+      )
+      .bind(CODE)
+      .run()
+    applyMigration(db, '0005')
+    const o = await getOrder(db, CODE)
+    expect(o?.deliveryMethod).toBe('staff')
+    expect(o?.pickupStore).toBeNull()
+    expect(o?.deliveryAddress).toBeNull()
+  })
+
+  it('insertOrder lưu và đọc lại cách nhận hàng', async () => {
+    const db = createFakeD1()
+    await insertOrder(db, row({ deliveryMethod: 'pickup', pickupStore: 'ba-to', deliveryAddress: null }))
+    expect(await getOrder(db, CODE)).toMatchObject({ deliveryMethod: 'pickup', pickupStore: 'ba-to', deliveryAddress: null })
+    await insertOrder(db, row({ code: 'P3D-250101-SPX1', deliveryMethod: 'spx', pickupStore: null, deliveryAddress: '12 Lê Lợi, Q1' }))
+    expect(await getOrder(db, 'P3D-250101-SPX1')).toMatchObject({
+      deliveryMethod: 'spx', pickupStore: null, deliveryAddress: '12 Lê Lợi, Q1',
+    })
+  })
+
+  it('CHECK chặn delivery_method lạ', async () => {
+    const db = createFakeD1()
+    await expect(insertOrder(db, row({ deliveryMethod: 'grab' as unknown as OrderRow['deliveryMethod'] }))).rejects.toThrow()
+  })
+
+  it('deleteOrder chạy extra trong cùng batch', async () => {
+    const db = createFakeD1()
+    await insertOrder(db, row(), twoSourcesAndPlate(), [item(1, 1)])
+    const audit = db
+      .prepare('INSERT INTO admin_audit (at, actor, action, target, detail, notified) VALUES (?, ?, ?, ?, ?, NULL)')
+      .bind('2025-01-02T00:00:00.000Z', 'a@b.c', 'order.delete', CODE, '{}')
+    const res = await deleteOrder(db, CODE, [audit])
+    expect(res).toHaveLength(5)
+    expect(await getOrder(db, CODE)).toBeNull()
+    const n = await db.prepare('SELECT COUNT(*) AS n FROM admin_audit WHERE target = ?').bind(CODE).first<{ n: number }>()
+    expect(n?.n).toBe(1)
   })
 })
 

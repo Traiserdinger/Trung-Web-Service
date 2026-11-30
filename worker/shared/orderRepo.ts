@@ -26,6 +26,9 @@ export interface OrderRow {
   fingerprint: string | null
   status: string
   statusUpdatedAt: string
+  deliveryMethod: 'pickup' | 'staff' | 'spx'
+  pickupStore: string | null
+  deliveryAddress: string | null
 }
 
 export interface ColorRow {
@@ -60,7 +63,8 @@ const ORDER_COLS = `code, created_at AS createdAt, order_type AS orderType, cons
   customer_note AS customerNote, settings, dims, surface_area AS surfaceArea, volume, scale, estimate,
   color_id AS colorId, color_name AS colorName, color_hex AS colorHex, file_name AS fileName,
   file_size AS fileSize, file_delivery AS fileDelivery, file_status AS fileStatus, drive_url AS driveUrl,
-  fingerprint, status, status_updated_at AS statusUpdatedAt`
+  fingerprint, status, status_updated_at AS statusUpdatedAt, delivery_method AS deliveryMethod,
+  pickup_store AS pickupStore, delivery_address AS deliveryAddress`
 
 export async function getOrder(db: D1Database, code: string): Promise<OrderRow | null> {
   return db.prepare(`SELECT ${ORDER_COLS} FROM orders WHERE code = ?`).bind(code).first<OrderRow>()
@@ -118,14 +122,14 @@ export async function insertOrder(
         `INSERT INTO orders (code, created_at, order_type, consult_reasons, customer_name, customer_phone,
           customer_email, customer_note, settings, dims, surface_area, volume, scale, estimate, color_id,
           color_name, color_hex, file_name, file_size, file_delivery, file_status, drive_url, fingerprint,
-          status, status_updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          status, status_updated_at, delivery_method, pickup_store, delivery_address)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         o.code, o.createdAt, o.orderType, o.consultReasons, o.customerName, o.customerPhone,
         o.customerEmail, o.customerNote, o.settings, o.dims, o.surfaceArea, o.volume, o.scale, o.estimate,
         o.colorId, o.colorName, o.colorHex, o.fileName, o.fileSize, o.fileDelivery, o.fileStatus,
-        o.driveUrl, o.fingerprint, o.status, o.statusUpdatedAt,
+        o.driveUrl, o.fingerprint, o.status, o.statusUpdatedAt, o.deliveryMethod, o.pickupStore, o.deliveryAddress,
       ),
     ...files.map((f) =>
       db
@@ -329,12 +333,18 @@ export async function setEventEmailSent(db: D1Database, eventId: number, sent: b
   await db.prepare('UPDATE order_events SET email_sent = ? WHERE id = ?').bind(sent ? 1 : 0, eventId).run()
 }
 
-export async function deleteOrder(db: D1Database, code: string): Promise<void> {
-  await db.batch([
+// Xoá đơn cùng các dòng con; `extra` (vd. ghi lịch sử) chạy sau các lệnh xoá trong cùng batch.
+export async function deleteOrder(
+  db: D1Database,
+  code: string,
+  extra: D1PreparedStatement[] = [],
+): Promise<D1Result[]> {
+  return db.batch([
     db.prepare('DELETE FROM order_events WHERE order_code = ?').bind(code),
     db.prepare('DELETE FROM order_files WHERE order_code = ?').bind(code),
     db.prepare('DELETE FROM order_items WHERE order_code = ?').bind(code),
     db.prepare('DELETE FROM orders WHERE code = ?').bind(code),
+    ...extra,
   ])
 }
 
@@ -379,6 +389,24 @@ export async function updateColor(
   }
   if (sets.length) await db.prepare(`UPDATE colors SET ${sets.join(', ')} WHERE id = ?`).bind(...args, id).run()
   return db.prepare('SELECT id, name, hex, sort, active FROM colors WHERE id = ?').bind(id).first<AdminColor>()
+}
+
+export async function getAdminColor(db: D1Database, id: number): Promise<AdminColor | null> {
+  return db.prepare('SELECT id, name, hex, sort, active FROM colors WHERE id = ?').bind(id).first<AdminColor>()
+}
+
+// Đổi `sort` của hai màu: đọc hai màu rồi ghi cả hai trong một db.batch (nguyên tử).
+// Trả hai màu sau khi đổi; null nếu thiếu một trong hai màu (khi đó không đổi gì).
+export async function swapColorSort(
+  db: D1Database,
+  a: number,
+  b: number,
+): Promise<{ a: AdminColor; b: AdminColor } | null> {
+  const [ca, cb] = await Promise.all([getAdminColor(db, a), getAdminColor(db, b)])
+  if (!ca || !cb) return null
+  const set = (sort: number, id: number) => db.prepare('UPDATE colors SET sort = ? WHERE id = ?').bind(sort, id)
+  await db.batch([set(cb.sort, a), set(ca.sort, b)])
+  return { a: { ...ca, sort: cb.sort }, b: { ...cb, sort: ca.sort } }
 }
 
 export interface OrderStats {

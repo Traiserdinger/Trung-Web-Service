@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { contactConfig } from '../../config/contactConfig'
+import { contactConfig, stores } from '../../config/contactConfig'
 import type { ColorOption } from '../../config/colorConfig'
 import { fileLimits, printerConfig } from '../../config/pricingConfig'
 import { recentSummary, saveRecentOrder } from '../../lib/recentOrders'
+import { ADDRESS_MAX, DELIVERY_LABEL, type DeliveryMethod } from '../../shared/delivery'
 import { buildPlateInWorker } from '../../lib/stlWorkerClient'
 import { OrderSubmitError, submitOrder as defaultSubmit } from '../../lib/submitOrder'
 import {
@@ -81,6 +82,29 @@ function Field(p: { id: string; label: string; hint?: string; error?: string; ch
 const errorProps = (id: string, error?: string) =>
   error ? { 'aria-invalid': true as const, 'aria-describedby': `${id}-error` } : {}
 
+function DeliveryRadio(p: {
+  method: DeliveryMethod
+  hint?: string
+  checked: boolean
+  onPick(m: DeliveryMethod): void
+}) {
+  return (
+    <label className="flex cursor-pointer items-start gap-3 text-[14px] text-ink">
+      <input
+        type="radio"
+        name="of-delivery"
+        className="mt-0.5 h-4.5 w-4.5 shrink-0 accent-[var(--color-solder)]"
+        checked={p.checked}
+        onChange={() => p.onPick(p.method)}
+      />
+      <span>
+        {DELIVERY_LABEL[p.method]}
+        {p.hint && <span className="text-slate">{` · ${p.hint}`}</span>}
+      </span>
+    </label>
+  )
+}
+
 function ZaloButton({ children, light }: { children: ReactNode; light?: boolean }) {
   return (
     <a
@@ -129,11 +153,21 @@ export function OrderForm({
     note: '',
     consent: false,
     honeypot: '',
+    delivery: '',
+    pickupStore: '',
+    address: '',
   })
   const [errors, setErrors] = useState<CustomerErrors>({})
   const [stage, setStage] = useState<Stage>('idle')
   const [sendError, setSendError] = useState<string | null>(null)
-  const [done, setDone] = useState<{ trackUrl: string; failed: string[]; preview: boolean } | null>(null)
+  const [done, setDone] = useState<{
+    trackUrl: string
+    failed: string[]
+    preview: boolean
+    /** Email khách đã nhập (đã cắt khoảng trắng), rỗng nếu không nhập */
+    email: string
+    pickup: boolean
+  } | null>(null)
   const [copied, setCopied] = useState(false)
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const codeRef = useRef<HTMLDivElement>(null)
@@ -157,6 +191,10 @@ export function OrderForm({
   const zalo = tooBig || (quote.orderType !== 'quote' && items.length >= 2)
   const needsTurnstile = Boolean(turnstileSiteKey)
   const set = (patch: Partial<CustomerInfo>) => setCustomer((c) => ({ ...c, ...patch }))
+
+  const needsAddress = customer.delivery === 'staff' || customer.delivery === 'spx'
+  // Chỉ đổi cách nhận, giữ nguyên chữ đã gõ trong ô địa chỉ
+  const pickDelivery = (m: DeliveryMethod) => set({ delivery: m })
 
   const onSend = async () => {
     if (sendingRef.current) return
@@ -257,7 +295,13 @@ export function OrderForm({
       } catch {
         /* ghi nhớ trên máy lỗi không được làm hỏng đơn đã gửi */
       }
-      setDone({ trackUrl: r.trackUrl, failed, preview: r.preview === true })
+      setDone({
+        trackUrl: r.trackUrl,
+        failed,
+        preview: r.preview === true,
+        email: meta.customer.email,
+        pickup: meta.customer.delivery === 'pickup',
+      })
       onSent?.()
     } catch (e) {
       setSendError(e instanceof OrderSubmitError ? e.message : 'Không gửi được, kiểm tra mạng và thử lại')
@@ -312,6 +356,16 @@ export function OrderForm({
           </button>
         </div>
         <p className="mt-1 text-[13px] text-white/80">Chụp màn hình hoặc lưu mã này để tra cứu sau</p>
+        <p className="mt-2 max-w-[44ch] text-[15px] text-white/90">
+          {done.email ? (
+            <>
+              Hãy chú ý email <strong className="break-all font-semibold text-white">{done.email}</strong>: mình sẽ báo
+              giá chính thức{done.pickup ? '' : ' (kèm phí ship nếu có)'} qua email hoặc Zalo.
+            </>
+          ) : (
+            `Mình sẽ báo giá chính thức${done.pickup ? '' : ' (kèm phí ship nếu có)'} qua Zalo, bạn để ý tin nhắn nhé.`
+          )}
+        </p>
         <p className="mt-2 max-w-[40ch] text-[15px] text-white/90">
           {zalo
             ? 'Gửi file qua Zalo kèm mã này để mình bắt đầu xem.'
@@ -432,6 +486,65 @@ export function OrderForm({
             {...errorProps('of-email', errors.email)}
           />
         </Field>
+        <fieldset aria-describedby={errors.delivery ? 'of-delivery-error' : undefined}>
+          <legend className="text-[14px] font-semibold text-ink">Cách nhận hàng</legend>
+          <div className="mt-1.5 space-y-2">
+            <DeliveryRadio method="pickup" checked={customer.delivery === 'pickup'} onPick={pickDelivery} />
+            {customer.delivery === 'pickup' && (
+              <div className="ml-7 space-y-2">
+                {stores.map((st) => (
+                  <label key={st.id} className="flex cursor-pointer items-start gap-3 text-[14px] text-ink">
+                    <input
+                      type="radio"
+                      name="of-store"
+                      className="mt-0.5 h-4.5 w-4.5 shrink-0 accent-[var(--color-solder)]"
+                      checked={customer.pickupStore === st.id}
+                      onChange={() => set({ pickupStore: st.id })}
+                      {...errorProps('of-store', errors.pickupStore)}
+                    />
+                    <span>{st.address}</span>
+                  </label>
+                ))}
+                {errors.pickupStore && (
+                  <p id="of-store-error" className="text-[13px] text-alert">
+                    {errors.pickupStore}
+                  </p>
+                )}
+              </div>
+            )}
+            <DeliveryRadio
+              method="staff"
+              hint="dưới 10 km tính từ 1 trong 2 cửa hàng"
+              checked={customer.delivery === 'staff'}
+              onPick={pickDelivery}
+            />
+            <DeliveryRadio method="spx" checked={customer.delivery === 'spx'} onPick={pickDelivery} />
+          </div>
+          {errors.delivery && (
+            <p id="of-delivery-error" className="mt-1.5 text-[13px] text-alert">
+              {errors.delivery}
+            </p>
+          )}
+          {needsAddress && (
+            <div className="mt-3">
+              <Field id="of-address" label="Địa chỉ mới" error={errors.address}>
+                <textarea
+                  id="of-address"
+                  rows={2}
+                  maxLength={ADDRESS_MAX}
+                  autoComplete="street-address"
+                  className={inputCls}
+                  value={customer.address}
+                  onChange={(e) => set({ address: e.target.value })}
+                  {...errorProps('of-address', errors.address)}
+                />
+              </Field>
+            </div>
+          )}
+          {customer.delivery !== 'pickup' && (
+            <p className="mt-2 text-[13px] text-slate">Phí ship mình báo riêng qua Zalo.</p>
+          )}
+        </fieldset>
         <Field id="of-note" label="Ghi chú" hint="không bắt buộc">
           <textarea
             id="of-note"

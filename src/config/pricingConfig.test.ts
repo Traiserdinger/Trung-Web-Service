@@ -9,7 +9,7 @@ describe('pricingConfig', () => {
     expect(printerConfig.bed).toEqual({ x: 180, y: 180, z: 180 })
     expect(pricingRules).toMatchObject({
       freeMinutes: 30,
-      timeRatePerHour: 5000,
+      timeRatePerHour: 8000,
       minimumOrder: 20000,
       safetyMargin: 1.05,
       layerQuality: { 0.08: 1.3, 0.12: 1.2, 0.16: 1.12, 0.2: 1, 0.28: 0.9 },
