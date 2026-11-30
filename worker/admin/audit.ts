@@ -3,6 +3,7 @@
 import { describeAudit, type AuditEntry } from '../../src/shared/audit.ts'
 import { callAppsScript } from '../shared/appsScript.ts'
 import type { Env } from '../shared/env.ts'
+import { json } from '../shared/http.ts'
 import { vnTime } from '../shared/vnTime.ts'
 import { ownerEmail } from './auth.ts'
 
@@ -71,4 +72,43 @@ export async function recordAudit(
     return
   }
   ctx.waitUntil(notifyOwner(env, id, e, at, origin))
+}
+
+const AUDIT_PAGE_SIZE = 50
+
+interface AuditRow {
+  id: number
+  at: string
+  actor: string
+  action: string
+  target: string
+  detail: string
+  notified: number | null
+}
+
+const parseDetail = (s: string): Record<string, unknown> => {
+  try {
+    const v: unknown = JSON.parse(s)
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+// GET /api/audit?page=N — chỉ chủ. Admin phụ nhận 404 giống hệt route không tồn tại;
+// phương thức khác GET trả null để rơi xuống 404 cuối của index.ts.
+export async function handleAudit(req: Request, env: Env, url: URL, actor: string): Promise<Response | null> {
+  if (url.pathname !== '/api/audit' || req.method !== 'GET') return null
+  if (actor !== ownerEmail(env)) return json({ ok: false }, 404)
+  const page = Math.max(1, Math.floor(Number(url.searchParams.get('page'))) || 1)
+  const [rows, count] = await Promise.all([
+    env.DB.prepare(
+      'SELECT id, at, actor, action, target, detail, notified FROM admin_audit ORDER BY id DESC LIMIT ? OFFSET ?',
+    )
+      .bind(AUDIT_PAGE_SIZE, (page - 1) * AUDIT_PAGE_SIZE)
+      .all<AuditRow>(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM admin_audit').first<{ n: number }>(),
+  ])
+  const entries = rows.results.map((r) => ({ ...r, detail: parseDetail(r.detail) }))
+  return json({ ok: true, entries, page, pageSize: AUDIT_PAGE_SIZE, total: count?.n ?? 0 })
 }

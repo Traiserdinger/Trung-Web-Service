@@ -1,4 +1,5 @@
 import type { OrderStatus } from '../shared/orderStatus.ts'
+import type { AuditAction } from '../shared/audit.ts'
 
 // Khớp worker/shared/orderRepo.ts; placements/footprint là chuỗi JSON.
 export interface OrderFileRow {
@@ -178,3 +179,18 @@ export interface Stats {
 }
 
 export const getStats = () => call<Stats>('/api/stats')
+
+// Một dòng lịch sử thay đổi (chỉ chủ xem được); detail đã được server parse.
+export interface AuditRow {
+  id: number
+  at: string
+  actor: string
+  action: AuditAction
+  target: string
+  detail: Record<string, unknown>
+  // null: chủ tự làm, không cần báo; 1: đã gửi mail; 0: chưa gửi được mail.
+  notified: number | null
+}
+
+export const listAudit = (page: number) =>
+  call<{ entries: AuditRow[]; page: number; pageSize: number; total: number }>(`/api/audit?page=${page}`)

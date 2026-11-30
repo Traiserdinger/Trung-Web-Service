@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import * as api from './adminApi.ts'
 import { AdminApp } from './AdminApp.tsx'
 
-vi.mock('./adminApi.ts', async (orig) => ({ ...(await orig<typeof api>()), checkSession: vi.fn(), logout: vi.fn(), requestCode: vi.fn(), verifyCode: vi.fn(), listOrders: vi.fn(), getOrder: vi.fn(), listColors: vi.fn(), getStats: vi.fn() }))
+vi.mock('./adminApi.ts', async (orig) => ({ ...(await orig<typeof api>()), checkSession: vi.fn(), logout: vi.fn(), requestCode: vi.fn(), verifyCode: vi.fn(), listOrders: vi.fn(), getOrder: vi.fn(), listColors: vi.fn(), getStats: vi.fn(), listAudit: vi.fn() }))
 
 const emptyList = { orders: [], total: 0, page: 1, pageSize: 30 }
 const stats: api.Stats = {
@@ -93,4 +93,23 @@ it('đăng nhập xong → hỏi lại checkSession; admin phụ vào Tổng qua
   expect(api.verifyCode).toHaveBeenCalledWith('b@y.com', '123456')
   expect(await screen.findByRole('heading', { name: 'Tổng quan', level: 1 })).toBeInTheDocument()
   expect(api.checkSession).toHaveBeenCalledTimes(2)
+})
+
+it('admin phụ: không có link Lịch sử, #/history hiện Tổng quan và không gọi listAudit', async () => {
+  window.location.hash = '#/history'
+  vi.mocked(api.checkSession).mockResolvedValue({ owner: false })
+  render(<AdminApp />)
+  expect(await screen.findByRole('heading', { name: 'Tổng quan', level: 1 })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Lịch sử' })).toBeNull()
+  expect(api.listAudit).not.toHaveBeenCalled()
+})
+
+it('chủ: có link Lịch sử, #/history hiện trang lịch sử', async () => {
+  window.location.hash = '#/history'
+  vi.mocked(api.checkSession).mockResolvedValue({ owner: true })
+  vi.mocked(api.listAudit).mockResolvedValue({ entries: [], page: 1, pageSize: 50, total: 0 })
+  render(<AdminApp />)
+  expect(await screen.findByRole('heading', { name: 'Lịch sử', level: 1 })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Lịch sử' })).toHaveAttribute('aria-current', 'page')
+  expect(api.listAudit).toHaveBeenCalledWith(1)
 })

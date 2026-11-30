@@ -482,3 +482,57 @@ describe('lịch sử thay đổi', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
+
+describe('GET /api/audit (chỉ chủ)', () => {
+  const secondCookie = async () => ({ Cookie: await sessionCookie('sess', 'other@x.com') })
+  const seed = async (env: Env, n: number) => {
+    for (let i = 1; i <= n; i++) {
+      await env.DB.prepare('INSERT INTO admin_audit (at, actor, action, target, detail, notified) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(`2026-11-30T00:${String(i % 60).padStart(2, '0')}:00.000Z`, 'other@x.com', 'order.status', CODE, JSON.stringify({ from: 'received', to: 'paid', n: i }), i === 1 ? 0 : null)
+        .run()
+    }
+  }
+
+  it('admin phụ → 404 và body y hệt route không tồn tại', async () => {
+    const env = adminEnv()
+    await seed(env, 2)
+    const unknown = await call(env, 'GET', '/api/khong-co')
+    const r = await call(env, 'GET', '/api/audit', undefined, await secondCookie())
+    expect(r.res.status).toBe(404)
+    expect(r.res.status).toBe(unknown.res.status)
+    expect(await r.res.clone().text()).toBe(await unknown.res.clone().text())
+  })
+
+  it('chủ → mới nhất trước, detail đã parse, notified giữ nguyên', async () => {
+    const env = adminEnv()
+    await seed(env, 3)
+    const r = await call(env, 'GET', '/api/audit')
+    expect(r.res.status).toBe(200)
+    expect(r.body).toMatchObject({ ok: true, page: 1, pageSize: 50, total: 3 })
+    expect(r.body!.entries.map((e: { detail: { n: number } }) => e.detail.n)).toEqual([3, 2, 1])
+    expect(r.body!.entries[2]).toMatchObject({ actor: 'other@x.com', action: 'order.status', target: CODE, notified: 0, detail: { from: 'received', to: 'paid', n: 1 } })
+    expect(r.body!.entries[0].notified).toBeNull()
+  })
+
+  it('phân trang 50 dòng; page lỗi → trang 1', async () => {
+    const env = adminEnv()
+    await seed(env, 55)
+    const p1 = await call(env, 'GET', '/api/audit?page=1')
+    const p2 = await call(env, 'GET', '/api/audit?page=2')
+    expect(p1.body!.entries).toHaveLength(50)
+    expect(p2.body!.entries).toHaveLength(5)
+    expect(p2.body).toMatchObject({ page: 2, total: 55 })
+    expect(p2.body!.entries[4].detail.n).toBe(1)
+    for (const bad of ['abc', '0', '-3']) {
+      const r = await call(env, 'GET', `/api/audit?page=${bad}`)
+      expect(r.body).toMatchObject({ page: 1 })
+      expect(r.body!.entries).toHaveLength(50)
+    }
+  })
+
+  it('phương thức khác GET → như route không tồn tại, kể cả với chủ', async () => {
+    const env = adminEnv()
+    expect((await call(env, 'POST', '/api/audit', {})).res.status).toBe(404)
+    expect((await call(env, 'DELETE', '/api/audit', {})).res.status).toBe(404)
+  })
+})

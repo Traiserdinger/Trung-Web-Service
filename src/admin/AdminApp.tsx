@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { checkSession, logout } from './adminApi.ts'
 import { ColorsPage } from './ColorsPage.tsx'
+import { HistoryPage } from './HistoryPage.tsx'
 import { LoginPage } from './LoginPage.tsx'
 import { OrderDetail } from './OrderDetail.tsx'
 import { OrdersList } from './OrdersList.tsx'
@@ -46,6 +47,9 @@ export function AdminApp() {
   if (route.path === '/colors') {
     section = 'colors'
     page = <ColorsPage />
+  } else if (owner && route.path === '/history') {
+    section = 'history'
+    page = <HistoryPage />
   } else if (detail) {
     section = 'orders'
     page = <OrderDetail code={decodeURIComponent(detail[1])} />
