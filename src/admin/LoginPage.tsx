@@ -24,7 +24,27 @@ function Chip() {
   )
 }
 
+const EMAIL_KEY = 'admin-email'
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+// localStorage có thể bị chặn (chế độ riêng tư): khi đó chỉ không ghi nhớ email.
+function loadEmail(): string {
+  try {
+    return localStorage.getItem(EMAIL_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+function saveEmail(email: string) {
+  try {
+    localStorage.setItem(EMAIL_KEY, email)
+  } catch {
+    // bỏ qua
+  }
+}
+
 export function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
+  const [email, setEmail] = useState(loadEmail)
   const [message, setMessage] = useState('')
   const [sent, setSent] = useState(false)
   const [code, setCode] = useState('')
@@ -32,10 +52,16 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
   const [busy, setBusy] = useState(false)
 
   async function send() {
+    const addr = email.trim()
+    if (!EMAIL_RE.test(addr)) {
+      setError('Email không hợp lệ')
+      return
+    }
     setBusy(true)
     setError('')
     try {
-      setMessage(await requestCode())
+      saveEmail(addr)
+      setMessage(await requestCode(addr))
       setSent(true)
     } catch (e) {
       setError((e as Error).message)
@@ -44,18 +70,30 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
     }
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
+  async function verify() {
     setBusy(true)
     setError('')
     try {
-      await verifyCode(code.replace(/\D/g, ''))
+      await verifyCode(email.trim(), code.replace(/\D/g, ''))
       onLoggedIn()
     } catch (err) {
       setError((err as Error).message)
     } finally {
       setBusy(false)
     }
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (busy) return
+    void (sent ? verify() : send())
+  }
+
+  function changeEmail() {
+    setSent(false)
+    setCode('')
+    setMessage('')
+    setError('')
   }
 
   return (
@@ -67,17 +105,32 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
         <IsoSlab size={120} height={18} color="var(--color-solder-fill)" enig className="mb-2">
           <Chip />
         </IsoSlab>
-        <form onSubmit={submit} className="w-full max-w-[400px] space-y-5 rounded-[16px] bg-paper p-6 ring-1 ring-mist sm:p-8">
+        <form onSubmit={submit} noValidate className="w-full max-w-[400px] space-y-5 rounded-[16px] bg-paper p-6 ring-1 ring-mist sm:p-8">
           <div>
             <h1 className="text-[28px] font-bold tracking-[-0.03em] [font-variation-settings:'opsz'_96]">Đăng nhập quản trị</h1>
             <p className="mt-2 text-[15px] text-slate">
-              {sent ? 'Mã có hiệu lực trong vài phút. Kiểm tra cả thư rác nếu chưa thấy.' : 'Mã đăng nhập gửi tới email quản trị đã cài sẵn, không cần mật khẩu.'}
+              {sent ? 'Mã có hiệu lực trong vài phút. Kiểm tra cả thư rác nếu chưa thấy.' : 'Nhập email quản trị để nhận mã đăng nhập, không cần mật khẩu.'}
             </p>
           </div>
           {!sent && (
-            <button type="button" disabled={busy} onClick={send} className={`${btnPrimary} w-full`}>
-              Gửi mã tới email
-            </button>
+            <>
+              <label className="block">
+                <span className="text-[14px] font-semibold">Email quản trị</span>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
+                  inputMode="email"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className={`${inputCls} mt-1.5`}
+                />
+              </label>
+              <button type="submit" disabled={busy} className={`${btnPrimary} w-full`}>
+                Gửi mã tới email
+              </button>
+            </>
           )}
           {sent && (
             <>
@@ -96,9 +149,14 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
               <button type="submit" disabled={busy} className={`${btnPrimary} w-full`}>
                 Đăng nhập
               </button>
-              <button type="button" disabled={busy} onClick={send} className="w-full text-[14px] text-slate underline-offset-2 hover:text-ink hover:underline disabled:opacity-40">
-                Gửi lại mã
-              </button>
+              <div className="flex justify-between gap-3">
+                <button type="button" disabled={busy} onClick={() => void send()} className="text-[14px] text-slate underline-offset-2 hover:text-ink hover:underline disabled:opacity-40">
+                  Gửi lại mã
+                </button>
+                <button type="button" disabled={busy} onClick={changeEmail} className="text-[14px] text-slate underline-offset-2 hover:text-ink hover:underline disabled:opacity-40">
+                  Đổi email
+                </button>
+              </div>
             </>
           )}
           {error && (

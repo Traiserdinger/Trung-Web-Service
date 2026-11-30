@@ -25,7 +25,7 @@ const adminEnv = () =>
   })
 
 const handler = createAdminHandler()
-// Cookie phiên thật cho email đầu tiên (chữ thường) của ADMIN_EMAILS.
+// Cookie phiên thật; mặc định cho email đầu tiên (chủ, chữ thường) của ADMIN_EMAILS.
 const sessionCookie = async (secret = 'sess', email = 'trung@x.com') =>
   /__Host-admin_session=[^;]*/.exec(await makeSessionCookie(secret, email))![0]
 
@@ -58,11 +58,39 @@ describe('xác thực', () => {
   it('cookie hợp lệ → GET /api/auth/me 200', async () => {
     expect((await call(adminEnv(), 'GET', '/api/auth/me')).res.status).toBe(200)
   })
+  it('/api/auth/me: chủ → { ok: true, owner: true }; admin phụ → đúng { ok: true }', async () => {
+    const env = adminEnv()
+    const owner = await call(env, 'GET', '/api/auth/me')
+    expect(owner.res.status).toBe(200)
+    expect(owner.body).toEqual({ ok: true, owner: true })
+    const second = await call(env, 'GET', '/api/auth/me', undefined, { Cookie: await sessionCookie('sess', 'other@x.com') })
+    expect(second.res.status).toBe(200)
+    expect(second.body).toEqual({ ok: true })
+    expect(Object.keys(second.body!)).toEqual(['ok'])
+  })
+  it('admin phụ dùng được API đơn hàng', async () => {
+    const env = adminEnv()
+    const r = await call(env, 'GET', '/api/orders', undefined, { Cookie: await sessionCookie('sess', 'other@x.com') })
+    expect(r.res.status).toBe(200)
+  })
+  it('email bị bỏ khỏi ADMIN_EMAILS → phiên mất hiệu lực ở request kế tiếp', async () => {
+    const env = adminEnv()
+    const cookie = await sessionCookie('sess', 'other@x.com')
+    expect((await call(env, 'GET', '/api/auth/me', undefined, { Cookie: cookie })).res.status).toBe(200)
+    env.ADMIN_EMAILS = 'Trung@x.com'
+    expect((await call(env, 'GET', '/api/auth/me', undefined, { Cookie: cookie })).res.status).toBe(401)
+    expect((await call(env, 'GET', '/api/orders', undefined, { Cookie: cookie })).res.status).toBe(401)
+  })
+  it('ADMIN_EMAILS chỉ có dấu phẩy / khoảng trắng → 401 với mọi /api', async () => {
+    const env = adminEnv()
+    env.ADMIN_EMAILS = ' , ,'
+    expect((await call(env, 'GET', '/api/auth/me')).res.status).toBe(401)
+  })
   it('cookie rác / sai secret / email khác → 401', async () => {
     const env = adminEnv()
     expect((await call(env, 'GET', '/api/orders', undefined, { Cookie: '__Host-admin_session=abc' })).res.status).toBe(401)
     expect((await call(env, 'GET', '/api/orders', undefined, { Cookie: await sessionCookie('other') })).res.status).toBe(401)
-    expect((await call(env, 'GET', '/api/orders', undefined, { Cookie: await sessionCookie('sess', 'other@x.com') })).res.status).toBe(401)
+    expect((await call(env, 'GET', '/api/orders', undefined, { Cookie: await sessionCookie('sess', 'stranger@x.com') })).res.status).toBe(401)
     expect((await call(env, 'GET', '/api/auth/me', undefined, { Cookie: '__Host-admin_session=abc' })).res.status).toBe(401)
   })
   it('thiếu ADMIN_SESSION_SECRET hoặc ADMIN_EMAILS → 401 với mọi /api', async () => {

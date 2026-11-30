@@ -28,7 +28,17 @@ export function Brand() {
  * Một cây DOM cho cả hai cỡ màn hình. Máy tính: menu trái 240px.
  * Điện thoại: logo và nút ở thanh trên, menu thành thanh tab cố định dưới đáy.
  */
-export function Shell({ section, onLogout, children }: { section: Section; onLogout: () => void; children: ReactNode }) {
+export function Shell({
+  section,
+  onLogout,
+  children,
+}: {
+  section: Section
+  // true khi người đăng nhập là chủ (email đầu tiên trong ADMIN_EMAILS).
+  owner: boolean
+  onLogout: () => void
+  children: ReactNode
+}) {
   const attention = useStats()?.stats?.attention.length ?? 0
   return (
     <div className="min-h-screen bg-studio text-ink md:grid md:grid-cols-[240px_minmax(0,1fr)]">

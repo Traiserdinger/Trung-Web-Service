@@ -144,23 +144,24 @@ export const createColor = (name: string, hex: string) =>
 export const patchColor = (id: number, patch: Partial<Pick<AdminColor, 'name' | 'hex' | 'sort'>> & { active?: boolean }) =>
   call<{ color: AdminColor }>(`/api/colors/${id}`, { method: 'PATCH', body: patch })
 
-export const requestCode = async () =>
-  (await call<{ message: string }>('/api/auth/request-code', { method: 'POST', body: {} }, true)).message
+export const requestCode = async (email: string) =>
+  (await call<{ message: string }>('/api/auth/request-code', { method: 'POST', body: { email } }, true)).message
 
-export const verifyCode = async (code: string) => {
-  await call<{ ok: true }>('/api/auth/verify', { method: 'POST', body: { code } }, true)
+export const verifyCode = async (email: string, code: string) => {
+  await call<{ ok: true }>('/api/auth/verify', { method: 'POST', body: { email, code } }, true)
 }
 
 export const logout = async () => {
   await call<{ ok: true }>('/api/auth/logout', { method: 'POST', body: {} }, true)
 }
 
-export async function checkSession(): Promise<boolean> {
+// null: chưa đăng nhập (hoặc lỗi mạng); owner chỉ true khi server trả đúng owner: true.
+export async function checkSession(): Promise<{ owner: boolean } | null> {
   try {
-    await call<{ ok: true }>('/api/auth/me', undefined, true)
-    return true
+    const r = await call<{ ok: true; owner?: unknown }>('/api/auth/me', undefined, true)
+    return { owner: r.owner === true }
   } catch {
-    return false
+    return null
   }
 }
 

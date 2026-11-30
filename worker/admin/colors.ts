@@ -6,7 +6,8 @@ const HEX_RE = /^#[0-9a-f]{6}$/i
 const validName = (v: unknown): v is string => typeof v === 'string' && v.trim().length >= 1 && v.trim().length <= 30
 
 // Trả null nếu đường dẫn không thuộc nhóm màu. Không có route xoá màu.
-export async function handleColors(req: Request, env: Env, url: URL): Promise<Response | null> {
+// _actor: email admin đang đăng nhập (dùng cho lịch sử thay đổi).
+export async function handleColors(req: Request, env: Env, url: URL, _actor: string): Promise<Response | null> {
   const { pathname } = url
   if (pathname === '/api/colors') {
     if (req.method === 'GET') return json({ ok: true, colors: await listAllColors(env.DB) })

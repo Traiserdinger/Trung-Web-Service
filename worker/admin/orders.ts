@@ -60,7 +60,8 @@ async function handleStatus(req: Request, env: Env, code: string): Promise<Respo
 }
 
 // Trả null nếu đường dẫn không thuộc nhóm đơn hàng.
-export async function handleOrders(req: Request, env: Env, url: URL): Promise<Response | null> {
+// _actor: email admin đang đăng nhập (dùng cho lịch sử thay đổi).
+export async function handleOrders(req: Request, env: Env, url: URL, _actor: string): Promise<Response | null> {
   const { pathname } = url
   if (pathname === '/api/orders' && req.method === 'GET') {
     const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100)

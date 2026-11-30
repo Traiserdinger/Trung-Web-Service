@@ -12,27 +12,33 @@ import { StatsProvider } from './StatsProvider.tsx'
 
 export function AdminApp() {
   const route = useHashRoute()
-  // null: đang kiểm tra phiên; false: cần đăng nhập; true: đã đăng nhập.
-  const [authed, setAuthed] = useState<boolean | null>(null)
+  // undefined: đang kiểm tra phiên; null: cần đăng nhập; { owner }: đã đăng nhập.
+  const [session, setSession] = useState<{ owner: boolean } | null | undefined>(undefined)
   useEffect(() => {
     let alive = true
-    void checkSession().then((ok) => alive && setAuthed(ok))
+    void checkSession().then((s) => alive && setSession(s))
     return () => {
       alive = false
     }
   }, [])
-  const expire = useCallback(() => setAuthed(false), [])
+  const expire = useCallback(() => setSession(null), [])
+  // Vừa đăng nhập xong: hỏi lại server để biết có phải chủ không.
+  // Lỗi mạng lúc này vẫn coi là đã đăng nhập (không phải chủ); phiên sai thì trang con sẽ báo hết hạn.
+  const loggedIn = useCallback(() => {
+    void checkSession().then((s) => setSession(s ?? { owner: false }))
+  }, [])
   async function doLogout() {
     try {
       await logout()
     } catch {
       // lỗi mạng khi đăng xuất: vẫn về màn hình đăng nhập, cookie sẽ tự hết hạn
     } finally {
-      setAuthed(false)
+      setSession(null)
     }
   }
-  if (authed === null) return <div className="min-h-screen bg-studio" />
-  if (!authed) return <LoginPage onLoggedIn={() => setAuthed(true)} />
+  if (session === undefined) return <div className="min-h-screen bg-studio" />
+  if (!session) return <LoginPage onLoggedIn={loggedIn} />
+  const { owner } = session
 
   const detail = /^\/orders\/([^/]+)$/.exec(route.path)
   let section: Section = 'overview'
@@ -53,7 +59,7 @@ export function AdminApp() {
   return (
     <SessionExpiredContext.Provider value={expire}>
       <StatsProvider>
-        <Shell section={section} onLogout={doLogout}>
+        <Shell section={section} owner={owner} onLogout={doLogout}>
           {page}
         </Shell>
       </StatsProvider>

@@ -95,12 +95,13 @@ npx wrangler secret put TELEGRAM_CHAT_ID
 npx wrangler secret put TURNSTILE_SECRET
 ```
 
-**Worker admin** (thêm `-c wrangler.admin.jsonc`). Cần hai secret:
+**Worker admin** (thêm `-c wrangler.admin.jsonc`). Cần ba secret:
 
 | Secret | Giá trị lấy ở đâu |
 |---|---|
 | `SHARED_SECRET` | **cùng giá trị** với Worker công khai |
 | `ADMIN_SESSION_SECRET` | một chuỗi ngẫu nhiên **mới**, sinh bằng `openssl rand -hex 32`. Dùng để ký mã đăng nhập và phiên đăng nhập |
+| `ADMIN_EMAILS` | danh sách email được vào trang admin, cách nhau bằng dấu phẩy, ví dụ `chu@example.com,phu@example.com`. **Email chủ đứng đầu**: chỉ chủ xem được lịch sử thay đổi; các email sau là admin phụ. Không phân biệt hoa/thường |
 
 ```powershell
 npx wrangler secret put SHARED_SECRET -c wrangler.admin.jsonc
@@ -108,6 +109,11 @@ npx wrangler secret put SHARED_SECRET -c wrangler.admin.jsonc
 ```powershell
 npx wrangler secret put ADMIN_SESSION_SECRET -c wrangler.admin.jsonc
 ```
+```powershell
+npx wrangler secret put ADMIN_EMAILS -c wrangler.admin.jsonc
+```
+
+> **`ADMIN_EMAILS` là secret, không nằm trong `wrangler.admin.jsonc`**, để danh sách admin và việc ai là chủ không nằm trong repo. Muốn thêm/bớt admin thì chạy lại `wrangler secret put ADMIN_EMAILS -c wrangler.admin.jsonc` với **cả danh sách mới** (email chủ vẫn đứng đầu). Email bị bỏ khỏi danh sách mất quyền ngay ở thao tác kế tiếp, kể cả khi đang đăng nhập. Bản cũ để `ADMIN_EMAILS` trong `vars`: nếu `secret put` báo tên biến đã được dùng, hãy deploy Worker admin bản mới trước (bản mới không còn biến này trong `vars`; trong lúc chưa đặt secret, trang admin từ chối mọi đăng nhập) rồi chạy lại lệnh.
 
 > **Đổi `ADMIN_SESSION_SECRET` là đăng xuất mọi nơi.** Nút Đăng xuất chỉ xoá đăng nhập trên trình duyệt đang dùng. Nếu mất điện thoại hoặc nghi có người khác vào được, hãy đặt lại secret này bằng một chuỗi mới (`openssl rand -hex 32`) rồi `wrangler secret put` lại: mọi phiên cũ mất hiệu lực ngay.
 
@@ -152,9 +158,10 @@ Tạo project Workers Builds thứ hai từ **cùng repo** này: **Workers & Pag
 
 | Biến | Giá trị |
 |---|---|
-| `ADMIN_EMAILS` | email nhận mã đăng nhập; mã luôn gửi tới email **đầu tiên** trong danh sách (nhiều email cách nhau bằng dấu phẩy). Đổi **email đầu tiên** thì mọi phiên cũ mất hiệu lực (đổi các email sau thì không) |
 | `APPS_SCRIPT_URL` | cùng URL Apps Script như trên |
 | `PUBLIC_SITE_URL` | cùng địa chỉ website khách như trên |
+
+(`ADMIN_EMAILS` không còn ở đây: đó là secret, xem bước 4.)
 
 Bản preview (`previews`) cố ý để `APPS_SCRIPT_URL` trống để xem thử không gửi email hay Telegram thật.
 
@@ -196,15 +203,16 @@ Sau đó **deploy lại**: **Deploy** → **Manage deployments** → biểu tư�
 
 ## 9. Đăng nhập trang admin
 
-Trang admin không có mật khẩu. Mỗi lần đăng nhập, hệ thống gửi một **mã 6 số** tới email đầu tiên trong `ADMIN_EMAILS`:
+Trang admin không có mật khẩu. Mỗi lần đăng nhập, hệ thống gửi một **mã 6 số** tới email bạn nhập, nếu email đó nằm trong `ADMIN_EMAILS`:
 
 1. Mở địa chỉ admin: https://trung-3d-admin.minhlaductrung.workers.dev
-2. Bấm **Gửi mã tới email**.
+2. Nhập email quản trị (trình duyệt nhớ cho lần sau) rồi bấm **Gửi mã tới email**. Email không có trong danh sách vẫn thấy cùng thông báo "Đã gửi mã nếu email hợp lệ" nhưng không nhận được thư.
 3. Mở Gmail, tìm thư có tiêu đề `[In 3D Trung] Mã đăng nhập quản trị: ...`, lấy mã 6 số.
 4. Nhập mã vào ô **Mã 6 số** rồi đăng nhập.
 
 Cần biết:
 
+- Mỗi email có mã riêng: admin phụ xin mã không làm hỏng mã chủ đang chờ, và ngược lại. Xin mã mới cho cùng email thì mã cũ của email đó bị huỷ.
 - Mã chỉ có hiệu lực **10 phút** và dùng được **một lần**. Nhập sai 5 lần thì mã bị huỷ, phải bấm gửi mã mới. Ngoài ra mỗi mạng (IP) chỉ được thử nhập mã tối đa 10 lần trong 10 phút.
 - Có giới hạn chống lạm dụng: mỗi địa chỉ IP chỉ xin mã tối đa 3 lần trong 10 phút, và toàn hệ thống tối đa 20 mã mỗi ngày. Ngoài ra toàn hệ thống chỉ cho phép tối đa 30 lần nhập sai mỗi ngày. Bị chặn thì đợi rồi thử lại.
 - Đăng nhập xong, trình duyệt nhớ **7 ngày** rồi hỏi lại mã.
@@ -238,7 +246,8 @@ Vào trang admin → **Màu** để thêm, sửa, tắt màu (tên và mã màu)
 
 | Triệu chứng | Cách xử lý |
 |---|---|
-| Admin không cho vào, mọi thao tác báo 401 | Chưa đặt `ADMIN_EMAILS` hoặc secret `ADMIN_SESSION_SECRET` (bước 4, 7) |
+| Admin không cho vào, mọi thao tác báo 401 | Chưa đặt secret `ADMIN_EMAILS` hoặc `ADMIN_SESSION_SECRET` (bước 4) |
+| Vừa cập nhật bản nhiều admin, bị đưa về màn hình đăng nhập | Bình thường: định dạng phiên đăng nhập đã đổi, chỉ cần đăng nhập lại một lần |
 | Bấm gửi mã mà không có email | Apps Script chưa cập nhật hoặc chưa deploy lại (bước 8), hoặc thư nằm trong Spam |
 | Báo "Bạn đã yêu cầu quá nhiều mã, thử lại sau 10 phút" | Đã xin mã quá 3 lần trong 10 phút từ cùng một mạng, đợi 10 phút rồi thử lại |
 | Báo "quá nhiều mã hôm nay" hoặc "nhập sai quá nhiều lần hôm nay" | Chạm trần cả ngày toàn hệ thống (20 mã, 30 lần nhập sai). Đợi đến hôm sau, hoặc xoá bộ đếm: `npx wrangler d1 execute DB --remote --command "DELETE FROM rate_hits WHERE key LIKE 'admin-%'"` |
