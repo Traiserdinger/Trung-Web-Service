@@ -30,6 +30,9 @@ function row(over: Partial<OrderRow> = {}): OrderRow {
     fingerprint: 'x',
     status: 'received',
     statusUpdatedAt: '2025-01-01T00:00:00.000Z',
+    deliveryMethod: 'staff',
+    pickupStore: null,
+    deliveryAddress: null,
     ...over,
   }
 }

@@ -271,6 +271,10 @@ export async function handleCreateOrder(req: Request, env: Env, ctx: ExecutionCo
     fingerprint,
     status: 'received',
     statusUpdatedAt: now,
+    // Cách nhận hàng chưa có trong biểu mẫu (Task 3): mặc định nhân viên giao.
+    deliveryMethod: 'staff',
+    pickupStore: null,
+    deliveryAddress: null,
   }
   try {
     await insertOrder(env.DB, row, fileRows, itemRows)

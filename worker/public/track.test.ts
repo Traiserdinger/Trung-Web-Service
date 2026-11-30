@@ -11,6 +11,7 @@ const row: OrderRow = {
   surfaceArea: null, volume: null, scale: 1, estimate: JSON.stringify({ total: 123000 }), colorId: 3,
   colorName: 'Đỏ', colorHex: '#c62828', fileName: 'a.stl', fileSize: 1, fileDelivery: 'upload',
   fileStatus: 'pending', driveUrl: null, fingerprint: 'f', status: 'received', statusUpdatedAt: '2025-01-01T00:00:00.000Z',
+  deliveryMethod: 'staff', pickupStore: null, deliveryAddress: null,
 }
 
 const track = (env: ReturnType<typeof makeEnv>, body: unknown, ip = '1.1.1.1') =>

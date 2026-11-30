@@ -14,7 +14,8 @@ const row = (over: Partial<OrderRow> = {}): OrderRow => ({
   customerNote: null, settings: null, dims: null, surfaceArea: null, volume: null, scale: 1,
   estimate: null, colorId: 3, colorName: 'Đỏ', colorHex: '#c62828', fileName: null, fileSize: null,
   fileDelivery: null, fileStatus: null, driveUrl: null, fingerprint: null, status: 'received',
-  statusUpdatedAt: '2025-01-01T00:00:00.000Z', ...over,
+  statusUpdatedAt: '2025-01-01T00:00:00.000Z',
+  deliveryMethod: 'staff', pickupStore: null, deliveryAddress: null, ...over,
 })
 
 const adminEnv = () =>
