@@ -111,7 +111,7 @@ export const pricingRules = {
   /** In ≤ số phút này thì không tính phí thời gian */
   freeMinutes: 30,
   /** Phí thời gian: VNĐ cho mỗi giờ in, tính theo phút cho toàn bộ thời gian in (khi in lâu hơn freeMinutes) */
-  timeRatePerHour: 5000,
+  timeRatePerHour: 8000,
   /** Hệ số giá theo chiều cao lớp (lớp mịn in lâu hơn, canh máy nhiều hơn). 1 = giá gốc */
   layerQuality: { 0.08: 1.3, 0.12: 1.2, 0.16: 1.12, 0.2: 1, 0.28: 0.9 } as Record<LayerHeight, number>,
   /** Giá tối thiểu mỗi đơn, VNĐ */
