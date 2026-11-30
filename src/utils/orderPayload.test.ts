@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildOrderMeta, canUpload, isValidVnPhone, validateCustomer, type CustomerInfo, type OrderMeta } from './orderPayload'
 import type { PlateQuote } from './plateState'
 
-const emptyCustomer: CustomerInfo = { name: '', phone: '', email: '', note: '', consent: false, honeypot: '' }
+const emptyCustomer: CustomerInfo = { name: '', phone: '', email: '', note: '', consent: false, honeypot: '', delivery: '', pickupStore: '', address: '' }
 
 describe('isValidVnPhone', () => {
   it('accepts Vietnamese numbers with spaces, dots or +84', () => {
@@ -23,6 +23,22 @@ describe('validateCustomer', () => {
   })
   it('checks email only when given', () => {
     expect(validateCustomer({ ...emptyCustomer, email: 'abc' }).email).toBe('Email không hợp lệ')
+  })
+  it('bắt buộc chọn cách nhận hàng', () => {
+    expect(validateCustomer(emptyCustomer).delivery).toBe('Vui lòng chọn cách nhận hàng')
+  })
+  it('nhận tại cửa hàng cần chọn cửa hàng, không cần địa chỉ', () => {
+    expect(validateCustomer({ ...emptyCustomer, delivery: 'pickup' }).pickupStore).toBe('Vui lòng chọn cửa hàng')
+    const e = validateCustomer({ ...emptyCustomer, delivery: 'pickup', pickupStore: 'ba-to', address: '' })
+    expect(e.pickupStore).toBeUndefined()
+    expect(e.address).toBeUndefined()
+    expect(e.delivery).toBeUndefined()
+  })
+  it('giao hàng và SPX cần địa chỉ không chỉ có khoảng trắng', () => {
+    for (const delivery of ['staff', 'spx'] as const) {
+      expect(validateCustomer({ ...emptyCustomer, delivery, address: '   ' }).address).toBe('Vui lòng nhập địa chỉ giao hàng')
+      expect(validateCustomer({ ...emptyCustomer, delivery, address: '12 Lê Lợi' }).address).toBeUndefined()
+    }
   })
 })
 
@@ -53,20 +69,21 @@ describe('buildOrderMeta', () => {
       quote,
       shared: { material: 'PETG', layerHeight: 0.2 },
       colorId: 3,
-      customer: { name: '  An ', phone: '0913 014 605', email: ' a@b.vn ', note: ' hi ', consent: true, honeypot: 'x' },
+      customer: { name: '  An ', phone: '0913 014 605', email: ' a@b.vn ', note: ' hi ', consent: true, honeypot: 'x', delivery: 'pickup', pickupStore: 'ba-to', address: 'abc' },
       files,
       items,
       turnstileToken: 't',
       now: new Date('2026-11-20T01:00:00Z'),
     })
-    expect(m.customer).toEqual({ name: 'An', phone: '0913014605', email: 'a@b.vn', note: 'hi' })
+    expect(m.customer).toEqual({ name: 'An', phone: '0913014605', email: 'a@b.vn', note: 'hi', delivery: 'pickup', pickupStore: 'ba-to', address: null })
     expect(m.estimate).toEqual({ grams: 12, timeSec: 3600, total: 50000, rangeLow: 45000, rangeHigh: 55000, separateTotal: 60000 })
     expect(m).toMatchObject({ orderType: 'quote', colorId: 3, shared: { material: 'PETG', layerHeight: 0.2 }, files, items, turnstileToken: 't', honeypot: 'x', createdAt: '2026-11-20T01:00:00.000Z' })
     const consult = buildOrderMeta({
       orderCode: 'c', quote: { ...quote, orderType: 'consult', consultReasons: ['r'] } as PlateQuote,
-      shared: { material: 'PETG', layerHeight: 0.2 }, colorId: 1, customer: { name: 'a', phone: '0913014605', email: '', note: '', consent: true, honeypot: '' },
+      shared: { material: 'PETG', layerHeight: 0.2 }, colorId: 1, customer: { name: 'a', phone: '0913014605', email: '', note: '', consent: true, honeypot: '', delivery: 'spx', pickupStore: 'ba-to', address: '  12 Lê Lợi  ' },
       files, items, turnstileToken: null,
     })
+    expect(consult.customer).toMatchObject({ delivery: 'spx', pickupStore: null, address: '12 Lê Lợi' })
     expect(consult.estimate).toBeNull()
     expect(consult.consultReasons).toEqual(['r'])
   })

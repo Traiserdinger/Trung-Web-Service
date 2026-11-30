@@ -101,6 +101,16 @@ afterEach(() => vi.useRealTimers())
 async function fillValid() {
   await userEvent.type(screen.getByLabelText(/Họ tên/), 'An')
   await userEvent.type(screen.getByLabelText(/Zalo\/SĐT/), '0913014605')
+  await userEvent.click(screen.getByRole('radio', { name: /Nhân viên giao hàng/ }))
+  await userEvent.type(screen.getByLabelText('Địa chỉ mới'), '12 Lê Lợi')
+  await userEvent.click(screen.getByRole('checkbox'))
+}
+
+/** Điền tên, SĐT, đồng ý — chưa chọn cách nhận hàng */
+async function fillBasics(email = '') {
+  await userEvent.type(screen.getByLabelText(/Họ tên/), 'An')
+  await userEvent.type(screen.getByLabelText(/Zalo\/SĐT/), '0913014605')
+  if (email) await userEvent.type(screen.getByLabelText(/Email/), email)
   await userEvent.click(screen.getByRole('checkbox'))
 }
 
@@ -110,6 +120,7 @@ describe('OrderForm', () => {
     setup(submit)
     await userEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
     expect(screen.getByText('Vui lòng nhập họ tên')).toBeInTheDocument()
+    expect(screen.getByText('Vui lòng chọn cách nhận hàng')).toBeInTheDocument()
     expect(screen.getByText('Số Zalo/SĐT không hợp lệ')).toBeInTheDocument()
     expect(screen.getByText('Vui lòng đồng ý để Trung liên hệ báo giá')).toBeInTheDocument()
     expect(submit).not.toHaveBeenCalled()
@@ -515,5 +526,97 @@ describe('OrderForm', () => {
     expect(saved).toHaveLength(1)
     expect(saved[0]).toMatchObject({ code: CODE, summary: 'a.stl +1 món' })
     expect(JSON.stringify(saved)).not.toMatch(/0913|"An"/)
+  })
+
+  it('gửi mà chưa chọn cách nhận hàng thì báo lỗi và không gửi', async () => {
+    const submit = vi.fn()
+    setup(submit)
+    await fillBasics()
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    expect(screen.getByText('Vui lòng chọn cách nhận hàng')).toBeInTheDocument()
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it('ô địa chỉ và radio cửa hàng chỉ hiện đúng lúc', async () => {
+    setup(vi.fn())
+    expect(screen.queryByLabelText('Địa chỉ mới')).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: /Ba Tơ/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: /Nhân viên giao hàng/ }))
+    expect(screen.getByLabelText('Địa chỉ mới')).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: /Ba Tơ/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: 'Đặt đơn SPX' }))
+    expect(screen.getByLabelText('Địa chỉ mới')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: 'Nhận tại cửa hàng' }))
+    expect(screen.queryByLabelText('Địa chỉ mới')).not.toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Ba Tơ/ })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Đinh Hòa/ })).toBeInTheDocument()
+  })
+
+  it('giữ chữ đã gõ khi đổi qua lại, và nhận tại cửa hàng thì không gửi địa chỉ', async () => {
+    const submit = vi.fn(async (p: OrderMeta) => okResult(p))
+    setup(submit)
+    await fillBasics()
+    await userEvent.click(screen.getByRole('radio', { name: 'Đặt đơn SPX' }))
+    await userEvent.type(screen.getByLabelText('Địa chỉ mới'), '12 Lê Lợi')
+    await userEvent.click(screen.getByRole('radio', { name: 'Nhận tại cửa hàng' }))
+    await userEvent.click(screen.getByRole('radio', { name: /Đinh Hòa/ }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Đặt đơn SPX' }))
+    expect(screen.getByLabelText('Địa chỉ mới')).toHaveValue('12 Lê Lợi')
+    await userEvent.click(screen.getByRole('radio', { name: 'Nhận tại cửa hàng' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+    expect(submit.mock.calls[0][0].customer).toMatchObject({ delivery: 'pickup', pickupStore: 'dinh-hoa', address: null })
+  })
+
+  it('nhận tại cửa hàng mà chưa chọn cửa hàng thì báo lỗi', async () => {
+    const submit = vi.fn()
+    setup(submit)
+    await fillBasics()
+    await userEvent.click(screen.getByRole('radio', { name: 'Nhận tại cửa hàng' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    expect(screen.getByText('Vui lòng chọn cửa hàng')).toBeInTheDocument()
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it('giao hàng với địa chỉ trống thì báo lỗi', async () => {
+    const submit = vi.fn()
+    setup(submit)
+    await fillBasics()
+    await userEvent.click(screen.getByRole('radio', { name: /Nhân viên giao hàng/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    expect(screen.getByText('Vui lòng nhập địa chỉ giao hàng')).toBeInTheDocument()
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it('lời nhắn sau khi gửi: có email thì nhắc email đã nhập', async () => {
+    setup(vi.fn(async (p: OrderMeta) => okResult(p)))
+    await fillBasics('  an@example.com ')
+    await userEvent.click(screen.getByRole('radio', { name: /Nhân viên giao hàng/ }))
+    await userEvent.type(screen.getByLabelText('Địa chỉ mới'), '12 Lê Lợi')
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent('Hãy chú ý email an@example.com')
+    expect(status).toHaveTextContent('(kèm phí ship nếu có)')
+  })
+
+  it('lời nhắn sau khi gửi: không email thì nhắc qua Zalo', async () => {
+    setup(vi.fn(async (p: OrderMeta) => okResult(p)))
+    await fillValid()
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent('qua Zalo, bạn để ý tin nhắn nhé')
+    expect(status).toHaveTextContent('(kèm phí ship nếu có)')
+  })
+
+  it('lời nhắn sau khi gửi: nhận tại cửa hàng thì không nhắc phí ship', async () => {
+    setup(vi.fn(async (p: OrderMeta) => okResult(p)))
+    await fillBasics('an@example.com')
+    await userEvent.click(screen.getByRole('radio', { name: 'Nhận tại cửa hàng' }))
+    await userEvent.click(screen.getByRole('radio', { name: /Ba Tơ/ }))
+    expect(screen.queryByText(/Phí ship mình báo riêng/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent('Hãy chú ý email an@example.com')
+    expect(status).not.toHaveTextContent('phí ship')
   })
 })

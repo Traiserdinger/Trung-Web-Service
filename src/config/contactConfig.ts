@@ -12,3 +12,9 @@ export const contactConfig = {
   /** Cloudflare Turnstile site key (tuỳ chọn). Để trống = tắt Turnstile */
   turnstileSiteKey: '',
 }
+
+/** Cửa hàng để khách đến nhận hàng. Trung tự sửa địa chỉ ở đây; mã `id` thì giữ nguyên vì được lưu vào đơn. */
+export const stores: { id: 'ba-to' | 'dinh-hoa'; address: string }[] = [
+  { id: 'ba-to', address: '267B Ba Tơ, Phường Bình Đông, TP.HCM' },
+  { id: 'dinh-hoa', address: '26 Đinh Hòa, Phường Phú Định, TP.HCM' },
+]

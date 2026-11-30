@@ -79,6 +79,8 @@ const rows = () => within(screen.getByRole('list', { name: 'Danh sách món' }))
 async function fillAndSend() {
   await userEvent.type(screen.getByLabelText(/Họ tên/), 'An')
   await userEvent.type(screen.getByLabelText(/Zalo\/SĐT/), '0913014605')
+  await userEvent.click(screen.getByRole('radio', { name: /Nhân viên giao hàng/ }))
+  await userEvent.type(screen.getByLabelText('Địa chỉ mới'), '12 Lê Lợi')
   await userEvent.click(screen.getByRole('checkbox', { name: /Tôi đồng ý/ }))
   await userEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
 }

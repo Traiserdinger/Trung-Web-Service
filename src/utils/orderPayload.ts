@@ -1,4 +1,5 @@
 import { fileLimits } from '../config/pricingConfig'
+import type { DeliveryMethod, StoreId } from '../shared/delivery'
 import type { Dims } from './meshAnalysis'
 import type { Placement } from './plateArrange'
 import type { PlateQuote } from './plateState'
@@ -13,9 +14,17 @@ export interface CustomerInfo {
   consent: boolean
   /** Trường ẩn chống bot — người thật để trống */
   honeypot: string
+  /** Cách nhận hàng; rỗng = khách chưa chọn */
+  delivery: '' | DeliveryMethod
+  /** Cửa hàng nhận hàng (chỉ dùng khi delivery = 'pickup') */
+  pickupStore: '' | StoreId
+  /** Địa chỉ giao (chỉ dùng khi delivery = 'staff' | 'spx') */
+  address: string
 }
 
-export type CustomerErrors = Partial<Record<'name' | 'phone' | 'email' | 'consent', string>>
+export type CustomerErrors = Partial<
+  Record<'name' | 'phone' | 'email' | 'consent' | 'delivery' | 'pickupStore' | 'address', string>
+>
 
 /**
  * Chuẩn hoá SĐT Việt Nam về dạng 0xxxxxxxxx. Nhận các cách viết hay gặp:
@@ -42,6 +51,10 @@ export function validateCustomer(c: CustomerInfo): CustomerErrors {
   if (!c.name.trim()) e.name = 'Vui lòng nhập họ tên'
   if (!isValidVnPhone(c.phone)) e.phone = 'Số Zalo/SĐT không hợp lệ'
   if (c.email.trim() && !EMAIL_RE.test(c.email.trim())) e.email = 'Email không hợp lệ'
+  if (!c.delivery) e.delivery = 'Vui lòng chọn cách nhận hàng'
+  else if (c.delivery === 'pickup') {
+    if (!c.pickupStore) e.pickupStore = 'Vui lòng chọn cửa hàng'
+  } else if (!c.address.trim()) e.address = 'Vui lòng nhập địa chỉ giao hàng'
   if (!c.consent) e.consent = 'Vui lòng đồng ý để Trung liên hệ báo giá'
   return e
 }
@@ -82,7 +95,15 @@ export interface OrderMeta {
   orderCode: string
   orderType: OrderType
   consultReasons: string[]
-  customer: { name: string; phone: string; email: string; note: string }
+  customer: {
+    name: string
+    phone: string
+    email: string
+    note: string
+    delivery: DeliveryMethod
+    pickupStore: StoreId | null
+    address: string | null
+  }
   colorId: number
   shared: SharedSettings
   files: OrderMetaFile[]
@@ -112,6 +133,9 @@ export function buildOrderMeta(a: {
   now?: Date
 }): OrderMeta {
   const { quote } = a
+  // Đã qua validateCustomer nên delivery khác rỗng; địa chỉ chỉ gửi khi giao tận nơi, cửa hàng chỉ gửi khi nhận tại cửa hàng
+  const delivery = a.customer.delivery as DeliveryMethod
+  const pickup = delivery === 'pickup'
   const estimate =
     quote.orderType === 'quote' && quote.estimate && quote.price
       ? {
@@ -132,6 +156,9 @@ export function buildOrderMeta(a: {
       phone: normalizeVnPhone(a.customer.phone) ?? a.customer.phone.trim(),
       email: a.customer.email.trim(),
       note: a.customer.note.trim(),
+      delivery,
+      pickupStore: pickup ? (a.customer.pickupStore as StoreId) : null,
+      address: pickup ? null : a.customer.address.trim(),
     },
     colorId: a.colorId,
     shared: a.shared,
