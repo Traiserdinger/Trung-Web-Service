@@ -100,7 +100,8 @@ const parseDetail = (s: string): Record<string, unknown> => {
 export async function handleAudit(req: Request, env: Env, url: URL, actor: string): Promise<Response | null> {
   if (url.pathname !== '/api/audit' || req.method !== 'GET') return null
   if (actor !== ownerEmail(env)) return json({ ok: false }, 404)
-  const page = Math.max(1, Math.floor(Number(url.searchParams.get('page'))) || 1)
+  const parsed = Math.floor(Number(url.searchParams.get('page')))
+  const page = Number.isSafeInteger(parsed) && parsed >= 1 && Number.isSafeInteger((parsed - 1) * AUDIT_PAGE_SIZE) ? parsed : 1
   const [rows, count] = await Promise.all([
     env.DB.prepare(
       'SELECT id, at, actor, action, target, detail, notified FROM admin_audit ORDER BY id DESC LIMIT ? OFFSET ?',

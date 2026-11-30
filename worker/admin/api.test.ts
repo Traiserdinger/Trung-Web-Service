@@ -530,6 +530,16 @@ describe('GET /api/audit (chỉ chủ)', () => {
     }
   })
 
+  it('page quá lớn (Infinity, vượt số nguyên an toàn) → trang 1, không 500', async () => {
+    const env = adminEnv()
+    await seed(env, 3)
+    for (const bad of ['1e400', '1e300', '9007199254740993']) {
+      const r = await call(env, 'GET', `/api/audit?page=${bad}`)
+      expect(r.res.status).toBe(200)
+      expect(r.body).toMatchObject({ page: 1, total: 3 })
+    }
+  })
+
   it('phương thức khác GET → như route không tồn tại, kể cả với chủ', async () => {
     const env = adminEnv()
     expect((await call(env, 'POST', '/api/audit', {})).res.status).toBe(404)

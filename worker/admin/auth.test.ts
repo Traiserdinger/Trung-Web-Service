@@ -241,6 +241,16 @@ describe('verify', () => {
     expect(r.body).toEqual({ ok: false, error: 'Đã nhập sai quá nhiều lần hôm nay, vui lòng thử lại sau' })
     expect(r.res.headers.get('set-cookie')).toBeNull()
   })
+  it('trần ngày đầy → email không phải admin nhận đúng 429 như admin (không lộ ai là admin)', async () => {
+    const env = authEnv()
+    const code = await requestCode(env)
+    for (let i = 0; i < 30; i++) await env.DB.prepare('INSERT INTO rate_hits (key, at) VALUES (?, ?)').bind('admin-verify-fail-day', NOW).run()
+    const admin = await auth(env, '/api/auth/verify', { email: A, code })
+    const other = await auth(env, '/api/auth/verify', { email: 'nguoila@x.com', code })
+    expect(admin.res.status).toBe(429)
+    expect(other.res.status).toBe(429)
+    expect(other.body).toEqual(admin.body)
+  })
   it('mỗi lần nhập sai ghi một lượt vào admin-verify-fail-day', async () => {
     const env = authEnv()
     const code = await requestCode(env)

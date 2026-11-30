@@ -229,25 +229,27 @@ Cần biết:
 
 ## Triển khai đợt "cách nhận hàng, phí thời gian in, admin thứ hai"
 
-Đợt này đổi cả form đặt đơn, Worker công khai và Worker admin, và chúng phụ thuộc nhau, nên **deploy cả hai Worker cùng lúc** theo đúng thứ tự dưới đây.
+Đợt này đổi cả form đặt đơn, Worker công khai và Worker admin, và chúng phụ thuộc nhau, nên **deploy cả hai Worker cùng lúc**.
 
-1. **Chạy migration `0005` trên D1 thật, trước khi deploy bất kỳ Worker nào.** Worker admin đọc cột `admin_codes.email` và bảng `admin_audit`, Worker công khai ghi các cột `delivery_*`; thiếu migration thì cả hai lỗi.
+> **Nếu đã bật tự deploy khi merge (Workers Builds, mục 5 và 6), việc merge vào `main` tự deploy cả hai Worker.** Khi đó bước 1 và bước 2 dưới đây phải làm **TRƯỚC khi merge**; bước 3 tự chạy lúc merge. Lệnh `npm run deploy:admin` **không** chạy migration, nên không thể trông vào nó để tạo bảng mới.
+
+1. **Chạy migration `0005` trên D1 thật, TRƯỚC khi merge vào `main` (và trước khi deploy bất kỳ Worker nào).** Chạy từ một bản checkout của nhánh này (để có file `migrations/0005`). Worker admin đọc cột `admin_codes.email` và bảng `admin_audit`, Worker công khai ghi các cột `delivery_*`; thiếu migration thì cả hai lỗi.
 
    ```powershell
    npx wrangler d1 migrations apply DB --remote
    ```
 
-   `npm run deploy` (Worker công khai) cũng tự chạy `wrangler d1 migrations apply DB --remote` trước khi deploy, nhưng `npm run deploy:admin` **không** chạy migration. Vì vậy hãy chạy lệnh trên bằng tay trước, để migration xong dù bạn deploy Worker nào trước.
+   `npm run deploy` (Worker công khai) cũng tự chạy `wrangler d1 migrations apply DB --remote` trước khi deploy, nhưng `npm run deploy:admin` **không** chạy migration. Vì vậy hãy chạy lệnh trên bằng tay trước, để migration xong dù Worker nào deploy trước.
 
-2. **Đặt secret `ADMIN_EMAILS`**: email chủ đứng đầu, rồi tới email admin thứ hai (`<email chủ>` là địa chỉ của chủ shop, không ghi vào repo):
+2. **Đặt secret `ADMIN_EMAILS`, cũng TRƯỚC khi merge**: email chủ đứng đầu, rồi tới email admin thứ hai (`<email chủ>` là địa chỉ của chủ shop, không ghi vào repo):
 
    ```powershell
    npx wrangler secret put ADMIN_EMAILS -c wrangler.admin.jsonc
    ```
 
-   Khi được hỏi giá trị, nhập `<email chủ>,khang369357@gmail.com`. Chỉ email đứng đầu xem được trang lịch sử thay đổi. Nếu Cloudflare từ chối vì Worker admin đang chạy bản cũ còn khai báo `ADMIN_EMAILS` trong `vars`, hãy deploy Worker admin trước (bước 3), rồi đặt secret **ngay sau đó**. Từ lúc deploy tới lúc đặt xong, trang admin trả `401`.
+   Khi được hỏi giá trị, nhập `<email chủ>,khang369357@gmail.com`. Chỉ email đứng đầu xem được trang lịch sử thay đổi. Nếu Cloudflare từ chối vì Worker admin đang chạy bản cũ còn khai báo `ADMIN_EMAILS` trong `vars`, hãy merge (để Worker admin mới được deploy, bản mới không còn biến này trong `vars`) rồi đặt secret **ngay sau đó**. Từ lúc deploy tới lúc đặt xong, trang admin trả `401`.
 
-3. **Deploy site và admin cùng lúc:**
+3. **Deploy site và admin cùng lúc.** Nếu đã bật tự deploy khi merge, bước này **tự chạy khi merge vào `main`**, không cần làm gì thêm. Nếu không dùng tự deploy, chạy tay:
 
    ```powershell
    npm run deploy
@@ -265,7 +267,7 @@ Bản này đổi cả Apps Script, cơ sở dữ liệu (migration `0003`, `000
 3. **Deploy Worker admin sau cùng**: `npm run deploy:admin`, chỉ khi migration `0003` đã chạy xong. Trang admin mới đọc bảng file/món nên deploy trước migration sẽ lỗi.
 4. Khách đang mở tab cũ sẽ thấy "Trang web vừa cập nhật, vui lòng tải lại trang rồi gửi lại": bảo họ tải lại trang là được.
 
-Không chạy `wrangler` lên database thật bằng tay; `npm run deploy` đã lo phần migration.
+Với các bản phát hành thông thường, không cần chạy `wrangler` lên database thật bằng tay; `npm run deploy` đã lo phần migration. **Ngoại lệ là đợt "cách nhận hàng, phí thời gian in, admin thứ hai" ở trên:** đợt đó phải chạy migration `0005` bằng tay trước khi merge, vì `npm run deploy:admin` không chạy migration.
 
 ## Sửa màu in
 

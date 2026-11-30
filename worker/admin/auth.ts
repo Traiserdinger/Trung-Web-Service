@@ -141,6 +141,10 @@ async function verifyCode(req: Request, env: Env, now: number): Promise<Response
   if (!(await hit(env.DB, 'admin-verify:' + ip, 10, CODE_TTL_SEC, now))) {
     return json({ ok: false, error: 'Bạn thử quá nhiều lần, thử lại sau 10 phút' }, 429)
   }
+  // Kiểm tra trần ngày trước mọi so khớp email/mã, để email không phải admin cũng nhận đúng 429 như admin (không lộ ai là admin).
+  if (await isFull(env.DB, 'admin-verify-fail-day', 30, 86_400, now)) {
+    return json({ ok: false, error: 'Đã nhập sai quá nhiều lần hôm nay, vui lòng thử lại sau' }, 429)
+  }
   const body = await readJson<{ email?: unknown; code?: unknown }>(req, 1000)
   const email = normEmail(body?.email)
   const code = typeof body?.code === 'string' ? body.code.replace(/\s+/g, '') : ''
@@ -157,10 +161,6 @@ async function verifyCode(req: Request, env: Env, now: number): Promise<Response
     .first<{ id: number; code_hash: string; attempts: number }>()
   if (!row) return json(BAD_CODE, 401)
 
-  // Trần toàn hệ thống cho lần nhập sai: đầy thì không so sánh nữa.
-  if (await isFull(env.DB, 'admin-verify-fail-day', 30, 86_400, now)) {
-    return json({ ok: false, error: 'Đã nhập sai quá nhiều lần hôm nay, vui lòng thử lại sau' }, 429)
-  }
   const secret = sessionSecret(env)
   if (safeEqual(await codeHash(secret, code), row.code_hash)) {
     // Xoá nguyên tử: chỉ một request thắng khi hai request cùng dùng một mã.
