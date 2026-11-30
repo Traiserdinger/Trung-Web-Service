@@ -144,6 +144,10 @@ export const createColor = (name: string, hex: string) =>
 export const patchColor = (id: number, patch: Partial<Pick<AdminColor, 'name' | 'hex' | 'sort'>> & { active?: boolean }) =>
   call<{ color: AdminColor }>(`/api/colors/${id}`, { method: 'PATCH', body: patch })
 
+// Đổi thứ tự hai màu trong một lần gọi; trả hai màu sau khi đổi.
+export const swapColors = (a: number, b: number) =>
+  call<{ a: AdminColor; b: AdminColor }>('/api/colors/swap', { method: 'POST', body: { a, b } })
+
 export const requestCode = async (email: string) =>
   (await call<{ message: string }>('/api/auth/request-code', { method: 'POST', body: { email } }, true)).message
 

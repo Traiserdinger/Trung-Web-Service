@@ -298,3 +298,161 @@ describe('chi tiết đơn nhiều file', () => {
     expect(body?.order.code).toBe(CODE)
   })
 })
+
+describe('lịch sử thay đổi', () => {
+  type AuditRow = { id: number; actor: string; action: string; target: string; detail: string; notified: number | null }
+  const audits = async (env: Env) =>
+    (await env.DB.prepare('SELECT id, actor, action, target, detail, notified FROM admin_audit ORDER BY id').all<AuditRow>()).results
+  const callAs = async (env: Env, method: string, path: string, body?: unknown) =>
+    call(env, method, path, body, { Cookie: await sessionCookie('sess', 'other@x.com') })
+  // Các lần gọi Apps Script gửi tới email chủ.
+  const ownerMails = () =>
+    fetchMock.mock.calls
+      .map((c) => {
+        const sent = JSON.parse(c[1].body)
+        return typeof sent.data === 'string' ? JSON.parse(sent.data) : sent.data
+      })
+      .filter((d) => d.to === 'trung@x.com')
+
+  it('admin phụ đổi trạng thái → 1 dòng order.status, mail cho chủ, phản hồi giống hệt chủ', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    const r = await callAs(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', note: 'Bắt đầu in' })
+    expect(r.res.status).toBe(200)
+    const a = await audits(env)
+    expect(a).toHaveLength(1)
+    expect(a[0]).toMatchObject({ actor: 'other@x.com', action: 'order.status', target: CODE, notified: 1 })
+    expect(JSON.parse(a[0].detail)).toEqual({ from: 'received', to: 'printing', note: 'Bắt đầu in', customerEmailed: true })
+    const mails = ownerMails()
+    expect(mails).toHaveLength(1)
+    expect(mails[0].subject).toBe(`[In 3D Trung] other@x.com đã đổi đơn ${CODE} sang Đang in 3D`)
+    expect(mails[0].text).toContain(`${ORIGIN}/#/orders/${CODE}`)
+
+    const env2 = adminEnv()
+    await insertOrder(env2.DB, row())
+    const o = await call(env2, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', note: 'Bắt đầu in' })
+    const strip = (b: Record<string, unknown> | null) => ({ ...b, event: { ...(b?.event as object), createdAt: '' } })
+    expect(Object.keys(r.body!)).toEqual(Object.keys(o.body!))
+    expect(strip(r.body)).toEqual(strip(o.body))
+    expect([...r.res.headers]).toEqual([...o.res.headers])
+    expect((await audits(env2))[0]).toMatchObject({ actor: 'trung@x.com', notified: null })
+  })
+
+  it('Apps Script lỗi khi gửi mail cho chủ → vẫn 200, phản hồi như thường, notified 0', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row({ customerEmail: null }))
+    fetchMock.mockRejectedValue(new Error('timeout'))
+    const r = await callAs(env, 'POST', `/api/orders/${CODE}/status`, { status: 'paid' })
+    expect(r.res.status).toBe(200)
+    expect(Object.keys(r.body!)).toEqual(['ok', 'event'])
+    expect(r.body?.event).toMatchObject({ status: 'paid', emailSent: null })
+    const a = await audits(env)
+    expect(a[0]).toMatchObject({ action: 'order.status', notified: 0 })
+    expect(JSON.parse(a[0].detail).customerEmailed).toBe(false)
+  })
+
+  it('không có APPS_SCRIPT_URL → vẫn 200, notified 0', async () => {
+    const env = { ...adminEnv(), APPS_SCRIPT_URL: '' }
+    await insertOrder(env.DB, row())
+    const r = await callAs(env, 'POST', `/api/orders/${CODE}/status`, { status: 'paid' })
+    expect(r.res.status).toBe(200)
+    expect((await audits(env))[0].notified).toBe(0)
+  })
+
+  it('admin phụ xoá đơn → đơn mất, dòng order.delete có ảnh chụp đơn', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row({ estimate: JSON.stringify({ total: 125000 }), status: 'paid' }))
+    const r = await callAs(env, 'DELETE', `/api/orders/${CODE}`, { confirm: CODE })
+    expect(r.res.status).toBe(200)
+    expect(r.body).toEqual({ ok: true })
+    expect((await call(env, 'GET', `/api/orders/${CODE}`)).res.status).toBe(404)
+    const a = await audits(env)
+    expect(a).toHaveLength(1)
+    expect(a[0]).toMatchObject({ actor: 'other@x.com', action: 'order.delete', target: CODE, notified: 1 })
+    expect(JSON.parse(a[0].detail)).toEqual({
+      code: CODE, customerName: 'Nguyễn An', customerPhone: '0913014605', status: 'paid', total: 125000,
+      createdAt: '2025-01-01T00:00:00.000Z',
+    })
+    const mails = ownerMails()
+    expect(mails).toHaveLength(1)
+    expect(mails[0].subject).toBe(`[In 3D Trung] other@x.com đã xoá đơn ${CODE}`)
+    expect(mails[0].text).not.toContain('#/orders/')
+  })
+
+  it('chủ xoá đơn không có tạm tính → total null, notified NULL', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    await call(env, 'DELETE', `/api/orders/${CODE}`, { confirm: CODE })
+    const a = await audits(env)
+    expect(JSON.parse(a[0].detail).total).toBeNull()
+    expect(a[0].notified).toBeNull()
+  })
+
+  it('tạo / sửa màu → color.create / color.update có before/after', async () => {
+    const env = adminEnv()
+    const c = await callAs(env, 'POST', '/api/colors', { name: 'Xanh', hex: '#00ff00' })
+    expect(c.res.status).toBe(200)
+    const p = await callAs(env, 'PATCH', '/api/colors/3', { hex: '#ff0000', active: 0 })
+    expect(p.body?.color).toMatchObject({ id: 3, hex: '#ff0000', active: 0 })
+    const a = await audits(env)
+    expect(a.map((x) => x.action)).toEqual(['color.create', 'color.update'])
+    expect(a[0]).toMatchObject({ target: String(c.body?.color.id), notified: 1 })
+    expect(JSON.parse(a[0].detail)).toEqual({ name: 'Xanh', hex: '#00ff00' })
+    expect(a[1].target).toBe('3')
+    expect(JSON.parse(a[1].detail)).toEqual({
+      before: { name: 'Đỏ', hex: '#c62828', active: 1, sort: 3 },
+      after: { name: 'Đỏ', hex: '#ff0000', active: 0, sort: 3 },
+    })
+    expect(ownerMails().map((m) => m.subject)).toEqual([
+      '[In 3D Trung] other@x.com đã thêm màu Xanh',
+      '[In 3D Trung] other@x.com đã sửa màu Đỏ',
+    ])
+  })
+
+  it('POST /api/colors/swap → đổi sort hai màu, đúng 1 dòng color.reorder, đúng 1 mail', async () => {
+    const env = adminEnv()
+    const r = await callAs(env, 'POST', '/api/colors/swap', { a: 3, b: 4 })
+    expect(r.res.status).toBe(200)
+    expect(r.body).toEqual({
+      ok: true,
+      a: { id: 3, name: 'Đỏ', hex: '#c62828', sort: 4, active: 1 },
+      b: { id: 4, name: 'Nâu', hex: '#6d4c41', sort: 3, active: 1 },
+    })
+    const list = (await call(env, 'GET', '/api/colors')).body
+    expect(list?.colors.map((c: { id: number }) => c.id)).toEqual([1, 2, 4, 3])
+    const a = await audits(env)
+    expect(a).toHaveLength(1)
+    expect(a[0]).toMatchObject({ action: 'color.reorder', notified: 1 })
+    expect(JSON.parse(a[0].detail)).toEqual({
+      a: { id: 3, name: 'Đỏ', sortBefore: 3, sortAfter: 4 },
+      b: { id: 4, name: 'Nâu', sortBefore: 4, sortAfter: 3 },
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(ownerMails()[0].subject).toBe('[In 3D Trung] other@x.com đã đổi thứ tự màu Đỏ và Nâu')
+  })
+
+  it('swap sai dữ liệu → 400, màu không tồn tại → 404, không đổi gì', async () => {
+    const env = adminEnv()
+    expect((await callAs(env, 'POST', '/api/colors/swap', { a: 3 })).res.status).toBe(400)
+    expect((await callAs(env, 'POST', '/api/colors/swap', { a: 3, b: 3 })).res.status).toBe(400)
+    expect((await callAs(env, 'POST', '/api/colors/swap', { a: '3', b: 4 })).res.status).toBe(400)
+    expect((await callAs(env, 'POST', '/api/colors/swap', { a: 3, b: 99 })).res.status).toBe(404)
+    const list = (await call(env, 'GET', '/api/colors')).body
+    expect(list?.colors.map((c: { sort: number }) => c.sort)).toEqual([1, 2, 3, 4])
+    expect(await audits(env)).toHaveLength(0)
+  })
+
+  it('thao tác lỗi (trạng thái sai, đơn không có, confirm sai, màu sai) → không có dòng lịch sử', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    expect((await callAs(env, 'POST', `/api/orders/${CODE}/status`, { status: 'xyz' })).res.status).toBe(400)
+    expect((await callAs(env, 'POST', '/api/orders/P3D-250101-ZZZZ/status', { status: 'paid' })).res.status).toBe(404)
+    expect((await callAs(env, 'DELETE', `/api/orders/${CODE}`, { confirm: 'nope' })).res.status).toBe(400)
+    expect((await callAs(env, 'DELETE', '/api/orders/P3D-250101-ZZZZ', { confirm: 'P3D-250101-ZZZZ' })).res.status).toBe(404)
+    expect((await callAs(env, 'POST', '/api/colors', { name: '', hex: '#00ff00' })).res.status).toBe(400)
+    expect((await callAs(env, 'PATCH', '/api/colors/2', { hex: 'zzz' })).res.status).toBe(400)
+    expect((await callAs(env, 'PATCH', '/api/colors/99', { name: 'A' })).res.status).toBe(404)
+    expect(await audits(env)).toHaveLength(0)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})

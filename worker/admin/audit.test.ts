@@ -1,0 +1,109 @@
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describeAudit, type AuditEntry } from '../../src/shared/audit.ts'
+import { makeEnv } from '../test/env.ts'
+import { recordAudit } from './audit.ts'
+
+const ORIGIN = 'https://admin.example.com'
+const CODE = 'P3D-301126-AB12'
+const NOW = new Date('2026-11-30T03:05:00.000Z')
+
+const env = () =>
+  makeEnv({ ADMIN_EMAILS: 'Trung@x.com, khang@x.com', APPS_SCRIPT_URL: 'https://script/exec', ADMIN_SESSION_SECRET: 'sess' })
+
+const statusEntry = (actor: string): AuditEntry => ({
+  actor,
+  action: 'order.status',
+  target: CODE,
+  detail: { from: 'received', to: 'printing', note: null, customerEmailed: true },
+})
+
+type Row = { at: string; actor: string; action: string; target: string; detail: string; notified: number | null }
+const rows = async (e: ReturnType<typeof env>) =>
+  (await e.DB.prepare('SELECT at, actor, action, target, detail, notified FROM admin_audit ORDER BY id').all<Row>()).results
+
+const sentData = (call: unknown[]) => {
+  const sent = JSON.parse((call[1] as { body: string }).body)
+  return typeof sent.data === 'string' ? JSON.parse(sent.data) : sent.data
+}
+
+let fetchMock: ReturnType<typeof vi.fn>
+beforeEach(() => {
+  fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true })))
+  vi.stubGlobal('fetch', fetchMock)
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('recordAudit', () => {
+  it('chủ làm → có dòng, notified NULL, không gửi mail', async () => {
+    const e = env()
+    await recordAudit(e, statusEntry('trung@x.com'), ORIGIN, NOW)
+    const r = await rows(e)
+    expect(r).toHaveLength(1)
+    expect(r[0]).toMatchObject({ at: NOW.toISOString(), actor: 'trung@x.com', action: 'order.status', target: CODE, notified: null })
+    expect(JSON.parse(r[0].detail)).toEqual({ from: 'received', to: 'printing', note: null, customerEmailed: true })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('admin phụ làm → gửi mail cho chủ, notified 1', async () => {
+    const e = env()
+    await recordAudit(e, statusEntry('khang@x.com'), ORIGIN, NOW)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe('https://script/exec')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).action).toBe('notifyStatus')
+    const data = sentData(fetchMock.mock.calls[0])
+    expect(data.to).toBe('trung@x.com')
+    expect(data.subject).toBe(`[In 3D Trung] khang@x.com đã đổi đơn ${CODE} sang Đang in 3D`)
+    expect(data.text).toContain('30/11/2026 10:05')
+    expect(data.text).toContain('khang@x.com')
+    expect(data.text).toContain('from: received')
+    expect(data.text).toContain('to: printing')
+    expect(data.text).toContain(`${ORIGIN}/#/orders/${CODE}`)
+    expect((await rows(e))[0].notified).toBe(1)
+  })
+
+  it('xoá đơn / màu → mail không có link tới đơn', async () => {
+    const e = env()
+    await recordAudit(e, { actor: 'khang@x.com', action: 'order.delete', target: CODE, detail: { code: CODE } }, ORIGIN, NOW)
+    await recordAudit(e, { actor: 'khang@x.com', action: 'color.create', target: '5', detail: { name: 'Xanh', hex: '#00ff00' } }, ORIGIN, NOW)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    for (const c of fetchMock.mock.calls) expect(sentData(c).text).not.toContain('#/orders/')
+  })
+
+  it('Apps Script ném lỗi → không ném, notified 0', async () => {
+    const e = env()
+    fetchMock.mockRejectedValue(new Error('boom'))
+    await expect(recordAudit(e, statusEntry('khang@x.com'), ORIGIN, NOW)).resolves.toBeUndefined()
+    expect((await rows(e))[0].notified).toBe(0)
+  })
+
+  it('Apps Script trả ok:false → notified 0', async () => {
+    const e = env()
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: false })))
+    await recordAudit(e, statusEntry('khang@x.com'), ORIGIN, NOW)
+    expect((await rows(e))[0].notified).toBe(0)
+  })
+})
+
+describe('describeAudit', () => {
+  const d = (action: AuditEntry['action'], target: string, detail: Record<string, unknown>) =>
+    describeAudit({ actor: 'khang@x.com', action, target, detail })
+
+  it('mô tả đủ 5 loại thao tác', () => {
+    expect(d('order.status', CODE, { from: 'received', to: 'printing' })).toBe(`đổi đơn ${CODE} sang Đang in 3D`)
+    expect(d('order.delete', CODE, { code: CODE })).toBe(`xoá đơn ${CODE}`)
+    expect(d('color.create', '5', { name: 'Xanh', hex: '#00ff00' })).toBe('thêm màu Xanh')
+    expect(
+      d('color.update', '3', {
+        before: { name: 'Đỏ', hex: '#c62828', active: 1, sort: 3 },
+        after: { name: 'Đỏ', hex: '#ff0000', active: 1, sort: 3 },
+      }),
+    ).toBe('sửa màu Đỏ')
+    expect(
+      d('color.reorder', '3,4', {
+        a: { id: 3, name: 'Đỏ', sortBefore: 3, sortAfter: 4 },
+        b: { id: 4, name: 'Nâu', sortBefore: 4, sortAfter: 3 },
+      }),
+    ).toBe('đổi thứ tự màu Đỏ và Nâu')
+  })
+})

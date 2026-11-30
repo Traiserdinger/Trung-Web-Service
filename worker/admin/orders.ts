@@ -7,17 +7,21 @@ import { json, readJson } from '../shared/http.ts'
 import {
   changeStatus, deleteOrder, ensureOrderChildren, getOrder, listEvents, listOrderFiles, listOrderItems, listOrders, PAGE_SIZE, setEventEmailSent, type OrderRow,
 } from '../shared/orderRepo.ts'
+import { vnTime } from '../shared/vnTime.ts'
+import type { AuditEntry } from '../../src/shared/audit.ts'
+import { auditInsert, notifyOwner, recordAudit } from './audit.ts'
 
 const NOTE_MAX = 500
 
-// dd/MM/yyyy HH:mm theo giờ Việt Nam.
-function vnTime(iso: string): string {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(new Date(iso))
-  const p = (t: string) => parts.find((x) => x.type === t)?.value ?? ''
-  return `${p('day')}/${p('month')}/${p('year')} ${p('hour')}:${p('minute')}`
+// Tổng tạm tính trong cột estimate (JSON); null nếu không có hoặc hỏng.
+function estimateTotal(estimate: string | null): number | null {
+  if (!estimate) return null
+  try {
+    const total = (JSON.parse(estimate) as { total?: unknown } | null)?.total
+    return typeof total === 'number' && Number.isFinite(total) ? total : null
+  } catch {
+    return null
+  }
 }
 
 function statusEmail(order: OrderRow, status: OrderStatus, note: string | null, at: string, siteUrl: string) {
@@ -36,7 +40,7 @@ function statusEmail(order: OrderRow, status: OrderStatus, note: string | null, 
   }
 }
 
-async function handleStatus(req: Request, env: Env, code: string): Promise<Response> {
+async function handleStatus(req: Request, env: Env, code: string, actor: string, origin: string): Promise<Response> {
   const body = await readJson<{ status?: unknown; note?: unknown }>(req)
   if (!body || !STATUSES.includes(body.status as OrderStatus)) return json({ ok: false, error: 'Trạng thái không hợp lệ' }, 400)
   const status = body.status as OrderStatus
@@ -46,22 +50,46 @@ async function handleStatus(req: Request, env: Env, code: string): Promise<Respo
 
   // Ghi DB trước, gọi Apps Script sau: mail lỗi không làm mất thay đổi.
   const event = await changeStatus(env.DB, code, status, note, new Date().toISOString())
+  let customerEmailed = false
   if (order.customerEmail) {
-    let sent = false
     try {
-      sent = await callAppsScript(env, 'notifyStatus', statusEmail(order, status, note, event.createdAt, env.PUBLIC_SITE_URL))
+      customerEmailed = await callAppsScript(env, 'notifyStatus', statusEmail(order, status, note, event.createdAt, env.PUBLIC_SITE_URL))
     } catch {
-      sent = false
+      customerEmailed = false
     }
-    await setEventEmailSent(env.DB, event.id, sent)
-    event.emailSent = sent ? 1 : 0
+    await setEventEmailSent(env.DB, event.id, customerEmailed)
+    event.emailSent = customerEmailed ? 1 : 0
   }
+  // Ghi lịch sử sau mail cho khách (để biết customerEmailed); không ảnh hưởng phản hồi.
+  await recordAudit(
+    env,
+    { actor, action: 'order.status', target: code, detail: { from: order.status, to: status, note, customerEmailed } },
+    origin,
+  )
   return json({ ok: true, event })
 }
 
+// Xoá đơn và ghi lịch sử (ảnh chụp đơn) trong cùng một batch, rồi báo chủ.
+async function handleDelete(env: Env, order: OrderRow, actor: string, origin: string): Promise<Response> {
+  const at = new Date().toISOString()
+  const entry: AuditEntry = {
+    actor,
+    action: 'order.delete',
+    target: order.code,
+    detail: {
+      code: order.code, customerName: order.customerName, customerPhone: order.customerPhone,
+      status: order.status, total: estimateTotal(order.estimate), createdAt: order.createdAt,
+    },
+  }
+  const results = await deleteOrder(env.DB, order.code, [auditInsert(env.DB, entry, at)])
+  const id = (results.at(-1)?.results?.[0] as { id?: number } | undefined)?.id
+  if (typeof id === 'number') await notifyOwner(env, id, entry, at, origin)
+  return json({ ok: true })
+}
+
 // Trả null nếu đường dẫn không thuộc nhóm đơn hàng.
-// _actor: email admin đang đăng nhập (dùng cho lịch sử thay đổi).
-export async function handleOrders(req: Request, env: Env, url: URL, _actor: string): Promise<Response | null> {
+// actor: email admin đang đăng nhập (ghi vào lịch sử thay đổi).
+export async function handleOrders(req: Request, env: Env, url: URL, actor: string): Promise<Response | null> {
   const { pathname } = url
   if (pathname === '/api/orders' && req.method === 'GET') {
     const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100)
@@ -74,7 +102,7 @@ export async function handleOrders(req: Request, env: Env, url: URL, _actor: str
   const m = /^\/api\/orders\/([^/]+)(\/status)?$/.exec(pathname)
   if (!m) return null
   const code = decodeURIComponent(m[1])
-  if (m[2]) return req.method === 'POST' ? handleStatus(req, env, code) : null
+  if (m[2]) return req.method === 'POST' ? handleStatus(req, env, code, actor, url.origin) : null
   if (req.method === 'GET') {
     const order = await getOrder(env.DB, code)
     if (!order) return json({ ok: false }, 404)
@@ -87,9 +115,9 @@ export async function handleOrders(req: Request, env: Env, url: URL, _actor: str
   if (req.method === 'DELETE') {
     const b = await readJson<{ confirm?: unknown }>(req)
     if (!b || b.confirm !== code) return json({ ok: false, error: 'Nhập đúng mã đơn để xác nhận xoá' }, 400)
-    if (!(await getOrder(env.DB, code))) return json({ ok: false }, 404)
-    await deleteOrder(env.DB, code)
-    return json({ ok: true })
+    const order = await getOrder(env.DB, code)
+    if (!order) return json({ ok: false }, 404)
+    return handleDelete(env, order, actor, url.origin)
   }
   return null
 }

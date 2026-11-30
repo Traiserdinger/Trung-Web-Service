@@ -391,6 +391,24 @@ export async function updateColor(
   return db.prepare('SELECT id, name, hex, sort, active FROM colors WHERE id = ?').bind(id).first<AdminColor>()
 }
 
+export async function getAdminColor(db: D1Database, id: number): Promise<AdminColor | null> {
+  return db.prepare('SELECT id, name, hex, sort, active FROM colors WHERE id = ?').bind(id).first<AdminColor>()
+}
+
+// Đổi `sort` của hai màu: đọc hai màu rồi ghi cả hai trong một db.batch (nguyên tử).
+// Trả hai màu sau khi đổi; null nếu thiếu một trong hai màu (khi đó không đổi gì).
+export async function swapColorSort(
+  db: D1Database,
+  a: number,
+  b: number,
+): Promise<{ a: AdminColor; b: AdminColor } | null> {
+  const [ca, cb] = await Promise.all([getAdminColor(db, a), getAdminColor(db, b)])
+  if (!ca || !cb) return null
+  const set = (sort: number, id: number) => db.prepare('UPDATE colors SET sort = ? WHERE id = ?').bind(sort, id)
+  await db.batch([set(cb.sort, a), set(ca.sort, b)])
+  return { a: { ...ca, sort: cb.sort }, b: { ...cb, sort: ca.sort } }
+}
+
 export interface OrderStats {
   byStatus: Record<string, number>
   last7Days: number
