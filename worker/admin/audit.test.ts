@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { describeAudit, type AuditEntry } from '../../src/shared/audit.ts'
-import { makeEnv } from '../test/env.ts'
+import { fakeCtx, makeEnv } from '../test/env.ts'
 import { recordAudit } from './audit.ts'
 
 const ORIGIN = 'https://admin.example.com'
@@ -27,6 +27,13 @@ const sentData = (call: unknown[]) => {
   return typeof sent.data === 'string' ? JSON.parse(sent.data) : sent.data
 }
 
+// Ghi lịch sử rồi chờ hết việc nền (mail cho chủ, cập nhật notified).
+async function record(e: ReturnType<typeof env>, entry: AuditEntry) {
+  const ctx = fakeCtx()
+  await recordAudit(e, entry, ORIGIN, ctx, NOW)
+  await ctx.flush()
+}
+
 let fetchMock: ReturnType<typeof vi.fn>
 beforeEach(() => {
   fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true })))
@@ -37,7 +44,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('recordAudit', () => {
   it('chủ làm → có dòng, notified NULL, không gửi mail', async () => {
     const e = env()
-    await recordAudit(e, statusEntry('trung@x.com'), ORIGIN, NOW)
+    await record(e, statusEntry('trung@x.com'))
     const r = await rows(e)
     expect(r).toHaveLength(1)
     expect(r[0]).toMatchObject({ at: NOW.toISOString(), actor: 'trung@x.com', action: 'order.status', target: CODE, notified: null })
@@ -47,7 +54,7 @@ describe('recordAudit', () => {
 
   it('admin phụ làm → gửi mail cho chủ, notified 1', async () => {
     const e = env()
-    await recordAudit(e, statusEntry('khang@x.com'), ORIGIN, NOW)
+    await record(e, statusEntry('khang@x.com'))
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0][0]).toBe('https://script/exec')
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).action).toBe('notifyStatus')
@@ -64,8 +71,8 @@ describe('recordAudit', () => {
 
   it('xoá đơn / màu → mail không có link tới đơn', async () => {
     const e = env()
-    await recordAudit(e, { actor: 'khang@x.com', action: 'order.delete', target: CODE, detail: { code: CODE } }, ORIGIN, NOW)
-    await recordAudit(e, { actor: 'khang@x.com', action: 'color.create', target: '5', detail: { name: 'Xanh', hex: '#00ff00' } }, ORIGIN, NOW)
+    await record(e, { actor: 'khang@x.com', action: 'order.delete', target: CODE, detail: { code: CODE } })
+    await record(e, { actor: 'khang@x.com', action: 'color.create', target: '5', detail: { name: 'Xanh', hex: '#00ff00' } })
     expect(fetchMock).toHaveBeenCalledTimes(2)
     for (const c of fetchMock.mock.calls) expect(sentData(c).text).not.toContain('#/orders/')
   })
@@ -73,15 +80,30 @@ describe('recordAudit', () => {
   it('Apps Script ném lỗi → không ném, notified 0', async () => {
     const e = env()
     fetchMock.mockRejectedValue(new Error('boom'))
-    await expect(recordAudit(e, statusEntry('khang@x.com'), ORIGIN, NOW)).resolves.toBeUndefined()
+    await expect(record(e, statusEntry('khang@x.com'))).resolves.toBeUndefined()
     expect((await rows(e))[0].notified).toBe(0)
   })
 
   it('Apps Script trả ok:false → notified 0', async () => {
     const e = env()
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: false })))
-    await recordAudit(e, statusEntry('khang@x.com'), ORIGIN, NOW)
+    await record(e, statusEntry('khang@x.com'))
     expect((await rows(e))[0].notified).toBe(0)
+  })
+})
+
+describe('recordAudit: gửi mail ở nền', () => {
+  it('dòng lịch sử có ngay; mail cho chủ chạy qua ctx.waitUntil', async () => {
+    let release!: () => void
+    fetchMock.mockImplementation(() => new Promise<Response>((r) => (release = () => r(new Response('{"ok":true}')))))
+    const e = env()
+    const ctx = fakeCtx()
+    await recordAudit(e, statusEntry('khang@x.com'), ORIGIN, ctx, NOW)
+    expect((await rows(e))[0]).toMatchObject({ action: 'order.status', notified: null })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    release()
+    await ctx.flush()
+    expect((await rows(e))[0].notified).toBe(1)
   })
 })
 

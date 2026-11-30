@@ -11,8 +11,14 @@ const validId = (v: unknown): v is number => typeof v === 'number' && Number.isI
 const snap = (c: AdminColor) => ({ name: c.name, hex: c.hex, active: c.active, sort: c.sort })
 
 // Trả null nếu đường dẫn không thuộc nhóm màu. Không có route xoá màu.
-// actor: email admin đang đăng nhập (ghi vào lịch sử thay đổi).
-export async function handleColors(req: Request, env: Env, url: URL, actor: string): Promise<Response | null> {
+// actor: email admin đang đăng nhập (ghi vào lịch sử thay đổi); ctx: để gửi mail cho chủ ở nền.
+export async function handleColors(
+  req: Request,
+  env: Env,
+  url: URL,
+  actor: string,
+  ctx: ExecutionContext,
+): Promise<Response | null> {
   const { pathname, origin } = url
   if (pathname === '/api/colors') {
     if (req.method === 'GET') return json({ ok: true, colors: await listAllColors(env.DB) })
@@ -26,6 +32,7 @@ export async function handleColors(req: Request, env: Env, url: URL, actor: stri
         env,
         { actor, action: 'color.create', target: String(color.id), detail: { name: color.name, hex: color.hex } },
         origin,
+        ctx,
       )
       return json({ ok: true, color })
     }
@@ -42,6 +49,7 @@ export async function handleColors(req: Request, env: Env, url: URL, actor: stri
       env,
       { actor, action: 'color.reorder', target: `${r.a.id},${r.b.id}`, detail: { a: side(r.a, r.b), b: side(r.b, r.a) } },
       origin,
+      ctx,
     )
     return json({ ok: true, a: r.a, b: r.b })
   }
@@ -74,7 +82,7 @@ export async function handleColors(req: Request, env: Env, url: URL, actor: stri
     const detail = { before: snap(before), after: snap(color) }
     // PATCH không đổi gì thì không ghi lịch sử.
     if (JSON.stringify(detail.before) !== JSON.stringify(detail.after)) {
-      await recordAudit(env, { actor, action: 'color.update', target: String(id), detail }, origin)
+      await recordAudit(env, { actor, action: 'color.update', target: String(id), detail }, origin, ctx)
     }
     return json({ ok: true, color })
   }

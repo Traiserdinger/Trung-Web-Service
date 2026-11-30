@@ -33,11 +33,14 @@ type Env = ReturnType<typeof adminEnv>
 async function call(env: Env, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
   const h: Record<string, string> = { Cookie: await sessionCookie(), Origin: ORIGIN, ...headers }
   if (body !== undefined) h['content-type'] = 'application/json'
+  const ctx = fakeCtx()
   const res = await handler.fetch(
     new Request(ORIGIN + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }),
     env,
-    fakeCtx(),
+    ctx,
   )
+  // Chờ việc nền (mail cho chủ) xong để test kiểm tra được notified / fetch.
+  await ctx.flush()
   return { res, body: (await res.clone().json().catch(() => null)) as Record<string, any> | null } // eslint-disable-line
 }
 
@@ -336,6 +339,29 @@ describe('lịch sử thay đổi', () => {
     expect(strip(r.body)).toEqual(strip(o.body))
     expect([...r.res.headers]).toEqual([...o.res.headers])
     expect((await audits(env2))[0]).toMatchObject({ actor: 'trung@x.com', notified: null })
+  })
+
+  it('admin phụ đổi trạng thái: phản hồi trả về khi mail cho chủ còn đang gửi (waitUntil)', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row({ customerEmail: null }))
+    let release!: () => void
+    fetchMock.mockImplementation(() => new Promise<Response>((r) => (release = () => r(new Response('{"ok":true}')))))
+    const ctx = fakeCtx()
+    const res = await handler.fetch(
+      new Request(ORIGIN + `/api/orders/${CODE}/status`, {
+        method: 'POST',
+        headers: { Cookie: await sessionCookie('sess', 'other@x.com'), Origin: ORIGIN, 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'paid' }),
+      }),
+      env,
+      ctx,
+    )
+    expect(res.status).toBe(200)
+    expect((await audits(env))[0]).toMatchObject({ action: 'order.status', notified: null })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    release()
+    await ctx.flush()
+    expect((await audits(env))[0].notified).toBe(1)
   })
 
   it('Apps Script lỗi khi gửi mail cho chủ → vẫn 200, phản hồi như thường, notified 0', async () => {

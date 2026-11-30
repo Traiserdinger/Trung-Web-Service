@@ -49,8 +49,15 @@ export async function notifyOwner(env: Env, id: number, e: AuditEntry, at: strin
   }
 }
 
-// Ghi lịch sử rồi báo chủ. Không bao giờ ném lỗi.
-export async function recordAudit(env: Env, e: AuditEntry, origin: string, now = new Date()): Promise<void> {
+// Ghi lịch sử (chờ xong, để dòng có trước khi trả lời) rồi báo chủ ở nền qua ctx.waitUntil,
+// để thời gian phản hồi không phụ thuộc việc gửi mail. Không bao giờ ném lỗi.
+export async function recordAudit(
+  env: Env,
+  e: AuditEntry,
+  origin: string,
+  ctx: ExecutionContext,
+  now = new Date(),
+): Promise<void> {
   const at = now.toISOString()
   let id: number | undefined
   try {
@@ -59,5 +66,9 @@ export async function recordAudit(env: Env, e: AuditEntry, origin: string, now =
     console.error('Không ghi được lịch sử thay đổi')
     return
   }
-  if (id !== undefined) await notifyOwner(env, id, e, at, origin)
+  if (typeof id !== 'number') {
+    console.error('Ghi lịch sử không trả về id')
+    return
+  }
+  ctx.waitUntil(notifyOwner(env, id, e, at, origin))
 }

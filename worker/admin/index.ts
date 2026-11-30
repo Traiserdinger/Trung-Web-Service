@@ -30,9 +30,9 @@ export function createAdminHandler() {
       }
 
       return (
-        (await handleOrders(req, env, url, actor)) ??
+        (await handleOrders(req, env, url, actor, ctx)) ??
         (await handleStats(req, env, url)) ??
-        (await handleColors(req, env, url, actor)) ??
+        (await handleColors(req, env, url, actor, ctx)) ??
         json({ ok: false }, 404)
       )
     },
