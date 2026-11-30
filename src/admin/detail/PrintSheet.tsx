@@ -1,3 +1,4 @@
+import { describeDelivery } from '../../shared/delivery.ts'
 import { formatDims, formatDuration } from '../../utils/format.ts'
 import type { OrderFileRow, OrderItemRow, OrderRow } from '../adminApi.ts'
 import { fileLabel, num, parseObj, vnNum } from '../format.ts'
@@ -90,6 +91,7 @@ export function PrintSheet({ order, files, items }: { order: OrderRow; files: Or
     <section>
       <h2 className={sectionTitle}>Phiếu in</h2>
       <p className="tnum mt-3 text-[15px] font-medium">{bits.join(' · ')}</p>
+      <p className="mt-2 text-[14px]">Nhận hàng: {describeDelivery(order)}</p>
       <p className="mt-2 text-[14px]">
         {plateUrl ? (
           <a href={plateUrl} target="_blank" rel="noreferrer" className="text-solder underline underline-offset-2">

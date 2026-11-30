@@ -63,6 +63,9 @@ export interface OrderRow extends Omit<OrderListItem, 'orderType'> {
   fileDelivery: string | null
   driveUrl: string | null
   fingerprint: string | null
+  deliveryMethod: string
+  pickupStore: string | null
+  deliveryAddress: string | null
 }
 
 export interface OrderEvent {
