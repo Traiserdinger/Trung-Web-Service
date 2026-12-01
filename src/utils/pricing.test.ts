@@ -3,12 +3,10 @@ import { materials } from '../config/pricingConfig'
 import { computeTimeFee, priceCombined, priceQuote, roundPrice } from './pricing'
 
 describe('computeTimeFee', () => {
-  it('is free up to 30 minutes, then 8.000đ per hour for the whole print, by the minute', () => {
-    const fees = [0, 30, 31, 60, 90, 120].map((m) => computeTimeFee(m))
-    expect(fees[0]).toBe(0)
-    expect(fees[1]).toBe(0)
-    expect(fees[2]).toBeCloseTo((31 * 8000) / 60)
-    expect(fees.slice(3)).toEqual([8000, 12000, 16000])
+  it('is free up to 30 minutes, then 8.000đ per started hour of the whole print', () => {
+    expect([0, 30, 31, 60, 61, 90, 120, 121].map((m) => computeTimeFee(m))).toEqual([
+      0, 0, 8000, 8000, 16000, 16000, 16000, 24000,
+    ])
   })
 })
 
@@ -44,16 +42,17 @@ describe('priceQuote', () => {
   })
 
   it('shows a 1.000đ step for a 2 g difference', () => {
-    const a = priceQuote({ grams: 60, timeSec: 1500 }, materials.PETG)!.total
-    const b = priceQuote({ grams: 62, timeSec: 1500 }, materials.PETG)!.total
-    expect([a, b]).toEqual([28000, 29000])
+    // 31.500 × 1,05 = 33.075 → 33.000; 32.400 × 1,05 = 34.020 → 34.000
+    const a = priceQuote({ grams: 70, timeSec: 1500 }, materials.PETG)!.total
+    const b = priceQuote({ grams: 72, timeSec: 1500 }, materials.PETG)!.total
+    expect([a, b]).toEqual([33000, 34000])
   })
 
   it('small part hits the minimum order', () => {
     const q = priceQuote({ grams: 1.6317, timeSec: 569.54 }, materials.PETG)
-    expect(q?.total).toBe(20000)
-    expect(q?.rangeLow).toBe(20000)
-    expect(q?.rangeHigh).toBe(24000)
+    expect(q?.total).toBe(30000)
+    expect(q?.rangeLow).toBe(30000)
+    expect(q?.rangeHigh).toBe(36000)
   })
 
   it('contact-only material has no price', () => {
@@ -62,18 +61,20 @@ describe('priceQuote', () => {
 })
 
 describe('priceCombined', () => {
-  it('adds per-item fee after margin and uses combined minimum', () => {
-    // (18.000 + 100 phút × 8.000/60) × 1,05 + 7.000 = 39.900 → 40.000
+  it('adds per-item fee after margin; minimum grows with item count', () => {
+    // (18.000 + 2 giờ × 8.000) × 1,05 + 7.000 = 42.700 → 43.000; tối thiểu 3 món = 37.000
     const q = priceCombined({ grams: 40, timeSec: 6000 }, materials.PETG, 3)!
-    expect(q.total).toBe(40000)
-    expect(q.rangeLow).toBe(32000)
-    expect(q.rangeHigh).toBe(48000)
-    expect(priceCombined({ grams: 5, timeSec: 600 }, materials.PETG, 2)!.total).toBe(30000)
+    expect(q.total).toBe(43000)
+    expect(q.rangeLow).toBe(37000)
+    expect(q.rangeHigh).toBe(52000)
+    expect(priceCombined({ grams: 5, timeSec: 600 }, materials.PETG, 2)!.total).toBe(33500)
+    expect(priceCombined({ grams: 5, timeSec: 600 }, materials.PETG, 3)!.total).toBe(37000)
+    expect(priceCombined({ grams: 5, timeSec: 600 }, materials.PETG, 1)!.total).toBe(30000)
     expect(priceCombined({ grams: 5, timeSec: 600 }, materials.ABS, 2)).toBeNull()
   })
 
   it('applies the shared layer-height tier', () => {
     const e = { grams: 40, timeSec: 6000 }
-    expect(priceCombined(e, materials.PETG, 3, 0.12)!.total).toBe(46000) // 31.333 × 1,2 × 1,05 + 7.000 = 46.480 → 46.000
+    expect(priceCombined(e, materials.PETG, 3, 0.12)!.total).toBe(50000) // 34.000 × 1,2 × 1,05 + 7.000 = 49.840 → 50.000
   })
 })

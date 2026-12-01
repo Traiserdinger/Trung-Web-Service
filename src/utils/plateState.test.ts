@@ -47,7 +47,7 @@ describe('computePlateState', () => {
     const items = [item('a', big()), item('b', big()), item('c', big())]
     const q = computePlateState({ items, shared, arrangement: fits, totalSourceBytes: 1 })
     expect(q.orderType).toBe('quote')
-    expect(q.separateTotal).toBe(60000)
+    expect(q.separateTotal).toBe(90000) // 3 món in riêng × tối thiểu 30.000
     expect(q.savings).toBe(q.separateTotal! - q.price!.total)
     expect(q.savings!).toBeGreaterThan(0)
   })
@@ -56,7 +56,7 @@ describe('computePlateState', () => {
     const a = item('a', big())
     const q = computePlateState({ items: [a], shared, arrangement: fits, totalSourceBytes: 1 })
     expect(q.price).toEqual(computeQuoteState(a.stats, { ...shared, ...itemSettings }, 1).price)
-    expect(q.price?.total).toBe(20000)
+    expect(q.price?.total).toBe(30000)
     expect(q.separateTotal).toBeNull()
     expect(q.savings).toBeNull()
   })

@@ -110,12 +110,12 @@ export type SlicerConfig = typeof slicerConfig
 export const pricingRules = {
   /** In ≤ số phút này thì không tính phí thời gian */
   freeMinutes: 30,
-  /** Phí thời gian: VNĐ cho mỗi giờ in, tính theo phút cho toàn bộ thời gian in (khi in lâu hơn freeMinutes) */
+  /** Phí thời gian, VNĐ/giờ: in lâu hơn freeMinutes thì tính cả thời gian in, làm tròn lên theo giờ */
   timeRatePerHour: 8000,
   /** Hệ số giá theo chiều cao lớp (lớp mịn in lâu hơn, canh máy nhiều hơn). 1 = giá gốc */
   layerQuality: { 0.08: 1.3, 0.12: 1.2, 0.16: 1.12, 0.2: 1, 0.28: 0.9 } as Record<LayerHeight, number>,
-  /** Giá tối thiểu mỗi đơn, VNĐ */
-  minimumOrder: 20000,
+  /** Giá tối thiểu 1 món, VNĐ; mỗi món thêm cộng perItemFee vào mức tối thiểu */
+  minimumOrder: 30000,
   /** Khoảng giá hiển thị ±% */
   rangePercent: 20,
   /** Hệ số an toàn để giá tạm tính hơi nghiêng lên (1.0 = tắt) */
@@ -124,8 +124,6 @@ export const pricingRules = {
   roundTo: 1000,
   /** Phí cộng thêm cho mỗi món từ món thứ 2 (sau hệ số an toàn), VNĐ */
   perItemFee: 3500,
-  /** Giá tối thiểu khi đơn có từ 2 món, VNĐ */
-  combinedMinimumOrder: 30000,
 }
 export type PricingRules = typeof pricingRules
 

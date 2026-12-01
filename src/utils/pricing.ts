@@ -10,10 +10,10 @@ export interface PriceQuote {
   rangeHigh: number
 }
 
-/** In ≤ freeMinutes thì miễn phí; lâu hơn thì tính theo phút cho toàn bộ thời gian in. */
+/** In ≤ freeMinutes thì miễn phí; lâu hơn thì tính cả thời gian in, làm tròn lên theo giờ. */
 export function computeTimeFee(minutes: number, r: PricingRules = pricingRules): number {
   if (minutes <= r.freeMinutes) return 0
-  return (minutes * r.timeRatePerHour) / 60
+  return Math.ceil(minutes / 60) * r.timeRatePerHour
 }
 
 /** Làm tròn về bội số gần nhất của step: phần lẻ dưới một nửa thì xuống, từ một nửa trở lên thì lên. */
@@ -56,7 +56,7 @@ export function priceQuote(
   return quote(e, m, layerHeight, r, r.minimumOrder, 0)
 }
 
-/** Giá cho một bàn in nhiều món: phí theo món cộng sau hệ số an toàn, mức tối thiểu riêng. */
+/** Giá cho một bàn in nhiều món: phí theo món cộng sau hệ số an toàn và cộng cả vào mức tối thiểu. */
 export function priceCombined(
   e: Pick<PrintEstimate, 'grams' | 'timeSec'>,
   m: MaterialConfig,
@@ -64,5 +64,6 @@ export function priceCombined(
   layerHeight: LayerHeight = 0.2,
   r: PricingRules = pricingRules,
 ): PriceQuote | null {
-  return quote(e, m, layerHeight, r, r.combinedMinimumOrder, Math.max(0, itemCount - 1) * r.perItemFee)
+  const extra = Math.max(0, itemCount - 1) * r.perItemFee
+  return quote(e, m, layerHeight, r, r.minimumOrder + extra, extra)
 }

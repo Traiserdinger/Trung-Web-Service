@@ -26,7 +26,7 @@ describe('computeQuoteState', () => {
     const q = computeQuoteState(cube, settings)
     expect(q.orderType).toBe('quote')
     expect(q.consultReasons).toEqual([])
-    expect(q.price?.total).toBe(20000)
+    expect(q.price?.total).toBe(30000)
   })
 
   it('TPU becomes a consult order with no price', () => {
