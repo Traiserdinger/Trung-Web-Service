@@ -14,6 +14,12 @@ interface Props {
   pending?: boolean
 }
 
+/** Câu giải thích cho lý do tư vấn; lý do không có ở đây thì hiện nguyên văn */
+const consultLabels: Record<string, string> = {
+  ABS: 'ABS: máy A1 Mini khung hở, cần tư vấn trước khi in',
+  TPU: 'TPU: vật liệu dẻo, cần tư vấn trước khi in',
+}
+
 const fmt = (n: number, digits = 0) => n.toLocaleString('vi-VN', { maximumFractionDigits: digits })
 
 /** Mép răng cưa như phiếu in nhiệt */
@@ -97,7 +103,7 @@ export function QuoteResult({ quote, stats, onSubmit, savings = null, separateTo
               {quote.consultReasons.map((r) => (
                 <li key={r} className="flex gap-2">
                   <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-caution" aria-hidden="true" />
-                  {r === 'ABS' ? 'ABS: máy A1 Mini khung hở, cần tư vấn trước khi in' : r}
+                  {consultLabels[r] ?? r}
                 </li>
               ))}
             </ul>

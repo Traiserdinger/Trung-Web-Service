@@ -48,6 +48,12 @@ describe('QuoteResult', () => {
     expect(screen.getByText(/ABS/)).toBeInTheDocument()
   })
 
+  it('explains the TPU consult reason', () => {
+    const consult: QuoteState = { orderType: 'consult', consultReasons: ['TPU'], estimate: null, price: null }
+    render(<QuoteResult quote={consult} stats={stats} onSubmit={vi.fn()} />)
+    expect(screen.getByText('TPU: vật liệu dẻo, cần tư vấn trước khi in')).toBeInTheDocument()
+  })
+
   it('QuoteResult shows savings lines', () => {
     render(<QuoteResult quote={quote} stats={null} onSubmit={vi.fn()} savings={8000} separateTotal={40000} pending={false} />)
     expect(screen.getByText('In riêng từng món: 40.000đ → Gộp chung bàn: 32.000đ')).toBeInTheDocument()

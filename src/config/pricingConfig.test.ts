@@ -5,6 +5,8 @@ describe('pricingConfig', () => {
   it('holds the agreed prices, limits and defaults', () => {
     expect(materials.PETG.pricePerGram).toBe(450)
     expect(materials.ABS.contactOnly).toBe(true)
+    expect(materials.PLA.pricePerGram).toBe(590)
+    expect(materials.TPU).toMatchObject({ pricePerGram: null, contactOnly: true })
     expect(materials.TPU.flowRate[0.2]).toBe(3)
     expect(printerConfig.bed).toEqual({ x: 180, y: 180, z: 180 })
     expect(pricingRules).toMatchObject({

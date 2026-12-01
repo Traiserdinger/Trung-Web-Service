@@ -29,6 +29,13 @@ describe('computeQuoteState', () => {
     expect(q.price?.total).toBe(20000)
   })
 
+  it('TPU becomes a consult order with no price', () => {
+    const q = computeQuoteState(cube, { ...settings, material: 'TPU' })
+    expect(q.orderType).toBe('consult')
+    expect(q.consultReasons).toContain('TPU')
+    expect(q.price).toBeNull()
+  })
+
   it('ABS becomes a consult order with no estimate or price', () => {
     expect(computeQuoteState(cube, { ...settings, material: 'ABS' })).toEqual({
       orderType: 'consult',

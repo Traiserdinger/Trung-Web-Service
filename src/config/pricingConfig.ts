@@ -35,7 +35,7 @@ export const materials: Record<MaterialId, MaterialConfig> = {
     id: 'PLA',
     label: 'PLA',
     density: 1.24,
-    pricePerGram: 450, // tạm, chỉnh sau
+    pricePerGram: 590,
     color: '#eef0ee',
     contactOnly: false,
     flowRate: { 0.08: 6, 0.12: 9, 0.16: 12, 0.2: 15, 0.28: 18 },
@@ -53,9 +53,9 @@ export const materials: Record<MaterialId, MaterialConfig> = {
     id: 'TPU',
     label: 'TPU',
     density: 1.21,
-    pricePerGram: 450, // tạm, chỉnh sau
+    pricePerGram: null,
     color: '#a3e635',
-    contactOnly: false,
+    contactOnly: true, // nhựa dẻo – chỉ nhận tư vấn, không báo giá tự động
     flowRate: { 0.08: 2, 0.12: 2.5, 0.16: 3, 0.2: 3, 0.28: 3.5 },
   },
   ABS: {
