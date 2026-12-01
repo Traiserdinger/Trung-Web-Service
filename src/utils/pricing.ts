@@ -1,4 +1,4 @@
-import { pricingRules, type LayerHeight, type MaterialConfig, type PricingRules } from '../config/pricingConfig'
+import { pricingRules, promo, type LayerHeight, type MaterialConfig, type PricingRules } from '../config/pricingConfig'
 import type { PrintEstimate } from './slicerEstimator'
 
 export interface PriceQuote {
@@ -14,6 +14,12 @@ export interface PriceQuote {
 export function computeTimeFee(minutes: number, r: PricingRules = pricingRules): number {
   if (minutes <= r.freeMinutes) return 0
   return Math.ceil(minutes / 60) * r.timeRatePerHour
+}
+
+/** Nhãn ưu đãi còn hiệu lực: đến hết ngày lastDay theo giờ Việt Nam (UTC+7). */
+export function isPromoActive(now: Date = new Date(), p: { lastDay: string } = promo): boolean {
+  const endsAt = Date.parse(`${p.lastDay}T00:00:00+07:00`) + 86_400_000
+  return now.getTime() < endsAt
 }
 
 /** Làm tròn về bội số gần nhất của step: phần lẻ dưới một nửa thì xuống, từ một nửa trở lên thì lên. */

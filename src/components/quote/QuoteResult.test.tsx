@@ -68,6 +68,26 @@ describe('QuoteResult', () => {
     expect(screen.getByRole('button', { name: 'Gửi yêu cầu in' })).toBeDisabled()
   })
 
+  it('shows the opening-price label before it ends', () => {
+    render(<QuoteResult quote={quote} stats={stats} onSubmit={vi.fn()} now={new Date('2027-01-15T10:00:00+07:00')} />)
+    expect(screen.getByText('Giá khai trương – áp dụng đến hết 31/01/2027')).toBeInTheDocument()
+  })
+
+  it('hides the opening-price label after it ends', () => {
+    render(<QuoteResult quote={quote} stats={stats} onSubmit={vi.fn()} now={new Date('2027-02-01T08:00:00+07:00')} />)
+    expect(screen.queryByText(/Giá khai trương/)).toBeNull()
+  })
+
+  it('no opening-price label on consult or pending', () => {
+    const now = new Date('2027-01-15T10:00:00+07:00')
+    const consult: QuoteState = { orderType: 'consult', consultReasons: ['ABS'], estimate: null, price: null }
+    const { unmount } = render(<QuoteResult quote={consult} stats={stats} onSubmit={vi.fn()} now={now} />)
+    expect(screen.queryByText(/Giá khai trương/)).toBeNull()
+    unmount()
+    render(<QuoteResult quote={quote} stats={null} onSubmit={vi.fn()} pending now={now} />)
+    expect(screen.queryByText(/Giá khai trương/)).toBeNull()
+  })
+
   it('hides the savings lines without savings', () => {
     render(<QuoteResult quote={quote} stats={stats} onSubmit={vi.fn()} savings={null} separateTotal={null} pending={false} />)
     expect(screen.queryByText(/Bạn tiết kiệm/)).toBeNull()

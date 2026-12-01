@@ -127,6 +127,13 @@ export const pricingRules = {
 }
 export type PricingRules = typeof pricingRules
 
+/** Nhãn ưu đãi cạnh kết quả báo giá; tự ẩn sau hết ngày lastDay (giờ Việt Nam) */
+export const promo = {
+  label: 'Giá khai trương – áp dụng đến hết 31/01/2027',
+  /** Ngày cuối áp dụng, YYYY-MM-DD, giờ Việt Nam */
+  lastDay: '2027-01-31',
+}
+
 export const fileLimits = {
   previewMaxBytes: 100 * 1024 * 1024,
   uploadMaxBytes: 35 * 1024 * 1024,

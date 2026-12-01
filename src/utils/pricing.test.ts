@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { materials } from '../config/pricingConfig'
-import { computeTimeFee, priceCombined, priceQuote, roundPrice } from './pricing'
+import { computeTimeFee, isPromoActive, priceCombined, priceQuote, roundPrice } from './pricing'
 
 describe('computeTimeFee', () => {
   it('is free up to 30 minutes, then 8.000đ per started hour of the whole print', () => {
@@ -76,5 +76,14 @@ describe('priceCombined', () => {
   it('applies the shared layer-height tier', () => {
     const e = { grams: 40, timeSec: 6000 }
     expect(priceCombined(e, materials.PETG, 3, 0.12)!.total).toBe(50000) // 34.000 × 1,2 × 1,05 + 7.000 = 49.840 → 50.000
+  })
+})
+
+describe('isPromoActive', () => {
+  it('runs through 31/01/2027 Vietnam time', () => {
+    expect(isPromoActive(new Date('2026-12-01T00:00:00+07:00'))).toBe(true)
+    expect(isPromoActive(new Date('2027-01-31T23:59:00+07:00'))).toBe(true)
+    expect(isPromoActive(new Date('2027-01-31T17:00:00Z'))).toBe(false)
+    expect(isPromoActive(new Date('2027-03-01T00:00:00+07:00'))).toBe(false)
   })
 })

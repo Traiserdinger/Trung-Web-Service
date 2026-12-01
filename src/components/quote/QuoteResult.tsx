@@ -1,5 +1,7 @@
+import { promo } from '../../config/pricingConfig'
 import { formatDuration, formatVnd } from '../../utils/format'
 import type { MeshStats } from '../../utils/meshAnalysis'
+import { isPromoActive } from '../../utils/pricing'
 import type { QuoteState } from '../../utils/quoteState'
 
 interface Props {
@@ -12,6 +14,8 @@ interface Props {
   separateTotal?: number | null
   /** Đang xếp bàn: chưa có giá */
   pending?: boolean
+  /** Thời điểm hiện tại, để quyết định hiện nhãn ưu đãi (tiêm vào khi test) */
+  now?: Date
 }
 
 /** Câu giải thích cho lý do tư vấn; lý do không có ở đây thì hiện nguyên văn */
@@ -36,7 +40,7 @@ function TicketEdge() {
   )
 }
 
-export function QuoteResult({ quote, stats, onSubmit, savings = null, separateTotal = null, pending = false }: Props) {
+export function QuoteResult({ quote, stats, onSubmit, savings = null, separateTotal = null, pending = false, now }: Props) {
   if (!quote) {
     return (
       <div className="rounded-[18px] border border-dashed border-mist px-5 py-6 text-[15px] text-slate">
@@ -72,6 +76,7 @@ export function QuoteResult({ quote, stats, onSubmit, savings = null, separateTo
                 </div>
               </div>
             </div>
+            {isPromoActive(now) && <p className="mt-3 text-[13px] leading-[1.55] text-slate">{promo.label}</p>}
             {savings !== null && separateTotal !== null && (
               <div className="mt-4 space-y-1.5">
                 <p className="text-[14px] text-slate tnum">
