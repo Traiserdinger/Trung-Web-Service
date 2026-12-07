@@ -19,7 +19,7 @@ interface Fetched {
 interface Fake {
   folders: Map<string, string[]> // tên thư mục → tên các file
   fetches: Fetched[]
-  mails: { to: string; subject: string; text: string }[]
+  mails: { to: string; subject: string; text: string; html?: string }[]
   driveFails: boolean
   fetchFails: boolean
   props: Record<string, string>
@@ -85,7 +85,25 @@ function load(): Fake {
         return {}
       },
     },
-    MailApp: { sendEmail: (to: string, subject: string, text: string) => void f.mails.push({ to, subject, text }) },
+    MailApp: {
+      // Hỗ trợ cả 2 chữ ký của Apps Script: (to, subject, text) và ({ to, subject, body, htmlBody })
+      sendEmail: (
+        toOrOpts: string | { to: string; subject: string; body: string; htmlBody?: string },
+        subject?: string,
+        text?: string,
+      ) => {
+        if (typeof toOrOpts === 'string') {
+          f.mails.push({ to: toOrOpts, subject: subject!, text: text! })
+        } else {
+          f.mails.push({
+            to: toOrOpts.to,
+            subject: toOrOpts.subject,
+            text: toOrOpts.body,
+            ...(toOrOpts.htmlBody !== undefined ? { html: toOrOpts.htmlBody } : {}),
+          })
+        }
+      },
+    },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (s: string) => ({ setMimeType: () => s }) },
   }
   vm.createContext(ctx)
@@ -267,6 +285,21 @@ describe('Apps Script envelopes', () => {
     const env = await signEnvelope(SECRET, 'notifyStatus', data)
     expect(post(env).ok).toBe(true)
     expect(f.mails).toEqual([data])
+  })
+
+  it('notifyStatus có html → gửi MailApp.sendEmail kèm htmlBody', async () => {
+    const data = { to: 'k@x', subject: 'S', text: 'Xin chào', html: '<p>Xin chào</p>' }
+    const env = await signEnvelope(SECRET, 'notifyStatus', data)
+    expect(post(env).ok).toBe(true)
+    expect(f.mails[0]).toEqual({ to: 'k@x', subject: 'S', text: 'Xin chào', html: '<p>Xin chào</p>' })
+  })
+
+  it('notifyStatus có html rỗng → vẫn gửi plain text không có htmlBody', async () => {
+    const data = { to: 'k@x', subject: 'S', text: 'T', html: '' }
+    const env = await signEnvelope(SECRET, 'notifyStatus', data)
+    expect(post(env).ok).toBe(true)
+    expect(f.mails[0]).toEqual({ to: 'k@x', subject: 'S', text: 'T' })
+    expect('html' in f.mails[0]).toBe(false)
   })
 
   it('notifyOwner → mail to OWNER_EMAIL', async () => {
