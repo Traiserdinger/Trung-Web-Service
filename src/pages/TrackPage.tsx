@@ -54,12 +54,17 @@ function Result({ order }: { order: TrackView }) {
         )}
         <span>
           {[order.material, order.colorName, `SL ${order.quantity}`].filter(Boolean).join(' · ')}
-          {order.estimateTotal !== null && (
+          {order.finalTotal !== null ? (
+            <>
+              {' · thành tiền '}
+              <span className="tnum font-semibold text-ink">{formatVnd(order.finalTotal)}</span>
+            </>
+          ) : order.estimateTotal !== null ? (
             <>
               {' · tạm tính '}
               <span className="tnum font-semibold text-ink">{formatVnd(order.estimateTotal)}</span>
             </>
-          )}
+          ) : null}
         </span>
       </p>
       {order.items.length > 0 && (
