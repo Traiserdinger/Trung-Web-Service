@@ -200,6 +200,202 @@ describe('đổi trạng thái', () => {
   })
 })
 
+describe('giá chốt & email thanh toán', () => {
+  const validQuote = { total: 145000, grams: 42.5, hours: 2.5, materialColor: 'PLA - Đen' }
+
+  it('POST /status paid kèm quote + sendEmail: true → lưu 4 cột final_*, gửi HTML VietQR, emailSent 1', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    const { res, body } = await call(env, 'POST', `/api/orders/${CODE}/status`, {
+      status: 'paid',
+      note: 'Đã kiểm tra file',
+      sendEmail: true,
+      quote: validQuote,
+    })
+    expect(res.status).toBe(200)
+    expect(body?.ok).toBe(true)
+    expect(body?.event).toMatchObject({ status: 'paid', note: 'Đã kiểm tra file', emailSent: 1 })
+    expect(body?.quote).toEqual({
+      finalTotal: 145000,
+      finalGrams: 42.5,
+      finalHours: 2.5,
+      finalMaterialColor: 'PLA - Đen',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(sent.action).toBe('notifyStatus')
+    const data = typeof sent.data === 'string' ? JSON.parse(sent.data) : sent.data
+    expect(data.to).toBe('an@example.com')
+    expect(data.html).toContain('https://img.vietqr.io/image/')
+    expect(data.html).toContain('amount=145000')
+    expect(data.html).toContain('PLA - Đen')
+    const detail = (await call(env, 'GET', `/api/orders/${CODE}`)).body
+    expect(detail?.order).toMatchObject({
+      status: 'paid',
+      finalTotal: 145000,
+      finalGrams: 42.5,
+      finalHours: 2.5,
+      finalMaterialColor: 'PLA - Đen',
+    })
+  })
+
+  it('POST /status paid kèm quote + sendEmail: false → lưu DB, không gọi Apps Script, emailSent null', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    const { res, body } = await call(env, 'POST', `/api/orders/${CODE}/status`, {
+      status: 'paid',
+      sendEmail: false,
+      quote: validQuote,
+    })
+    expect(res.status).toBe(200)
+    expect(body?.event).toMatchObject({ status: 'paid', emailSent: null })
+    expect(body?.quote).toEqual({
+      finalTotal: 145000,
+      finalGrams: 42.5,
+      finalHours: 2.5,
+      finalMaterialColor: 'PLA - Đen',
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+    const detail = (await call(env, 'GET', `/api/orders/${CODE}`)).body
+    expect(detail?.order).toMatchObject({
+      status: 'paid',
+      finalTotal: 145000,
+      finalGrams: 42.5,
+      finalHours: 2.5,
+      finalMaterialColor: 'PLA - Đen',
+    })
+  })
+
+  it('POST /status printing + sendEmail: false → không gọi Apps Script, emailSent null', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    const { res, body } = await call(env, 'POST', `/api/orders/${CODE}/status`, {
+      status: 'printing',
+      sendEmail: false,
+    })
+    expect(res.status).toBe(200)
+    expect(body?.event).toMatchObject({ status: 'printing', emailSent: null })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('POST /status paid không gửi quote nhưng đơn đã có đủ 4 cột final_* → vẫn gửi email thanh toán VietQR', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    await call(env, 'PATCH', `/api/orders/${CODE}/quote`, { ...validQuote, sendEmail: false })
+    expect(fetchMock).not.toHaveBeenCalled()
+    const { res, body } = await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'paid' })
+    expect(res.status).toBe(200)
+    expect(body?.event.emailSent).toBe(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body)
+    const data = typeof sent.data === 'string' ? JSON.parse(sent.data) : sent.data
+    expect(data.html).toContain('https://img.vietqr.io/image/')
+    expect(data.html).toContain('amount=145000')
+  })
+
+  it('PATCH /quote mặc định hoặc sendEmail: false → cập nhật 4 cột, không tạo event mới, không gửi mail', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    const r1 = await call(env, 'PATCH', `/api/orders/${CODE}/quote`, validQuote)
+    expect(r1.res.status).toBe(200)
+    expect(r1.body).toEqual({
+      ok: true,
+      quote: { finalTotal: 145000, finalGrams: 42.5, finalHours: 2.5, finalMaterialColor: 'PLA - Đen' },
+      emailSent: false,
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    const r2 = await call(env, 'PATCH', `/api/orders/${CODE}/quote`, {
+      total: 160000, grams: 50, hours: 3, materialColor: '  PETG - Trắng  ', sendEmail: false,
+    })
+    expect(r2.res.status).toBe(200)
+    expect(r2.body?.quote).toEqual({
+      finalTotal: 160000, finalGrams: 50, finalHours: 3, finalMaterialColor: 'PETG - Trắng',
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    const detail = (await call(env, 'GET', `/api/orders/${CODE}`)).body
+    expect(detail?.order).toMatchObject({
+      status: 'received',
+      finalTotal: 160000,
+      finalGrams: 50,
+      finalHours: 3,
+      finalMaterialColor: 'PETG - Trắng',
+    })
+    expect(detail?.events).toHaveLength(1)
+  })
+
+  it('PATCH /quote với sendEmail: true → cập nhật 4 cột và gửi email HTML thanh toán', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    const { res, body } = await call(env, 'PATCH', `/api/orders/${CODE}/quote`, {
+      ...validQuote,
+      note: 'Gửi lại báo giá chốt',
+      sendEmail: true,
+    })
+    expect(res.status).toBe(200)
+    expect(body).toEqual({
+      ok: true,
+      quote: { finalTotal: 145000, finalGrams: 42.5, finalHours: 2.5, finalMaterialColor: 'PLA - Đen' },
+      emailSent: true,
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(sent.action).toBe('notifyStatus')
+    const data = typeof sent.data === 'string' ? JSON.parse(sent.data) : sent.data
+    expect(data.to).toBe('an@example.com')
+    expect(data.html).toContain('https://img.vietqr.io/image/')
+    expect(data.html).toContain('Gửi lại báo giá chốt')
+    const detail = (await call(env, 'GET', `/api/orders/${CODE}`)).body
+    expect(detail?.events).toHaveLength(1)
+  })
+
+  it('PATCH /quote: Apps Script lỗi vẫn lưu DB và trả 200 với emailSent: false; đơn không có → 404', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    fetchMock.mockRejectedValue(new Error('network'))
+    const r = await call(env, 'PATCH', `/api/orders/${CODE}/quote`, { ...validQuote, sendEmail: true })
+    expect(r.res.status).toBe(200)
+    expect(r.body?.emailSent).toBe(false)
+    const detail = (await call(env, 'GET', `/api/orders/${CODE}`)).body
+    expect(detail?.order.finalTotal).toBe(145000)
+
+    expect((await call(env, 'PATCH', '/api/orders/P3D-250101-ZZZZ/quote', validQuote)).res.status).toBe(404)
+  })
+
+  it('validate quote sai → 400 trên cả /status và /quote, DB không đổi', async () => {
+    const badQuotes = [
+      { ...validQuote, total: 0 },
+      { ...validQuote, total: 100.5 },
+      { ...validQuote, total: 1_000_000_001 },
+      { ...validQuote, grams: -1 },
+      { ...validQuote, grams: 100_001 },
+      { ...validQuote, hours: 0 },
+      { ...validQuote, hours: 10_001 },
+      { ...validQuote, materialColor: '   ' },
+      { ...validQuote, materialColor: 'a'.repeat(121) },
+    ]
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    for (const q of badQuotes) {
+      const s = await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'paid', quote: q })
+      expect(s.res.status).toBe(400)
+      expect(s.body?.ok).toBe(false)
+      expect(typeof s.body?.error).toBe('string')
+
+      const p = await call(env, 'PATCH', `/api/orders/${CODE}/quote`, q)
+      expect(p.res.status).toBe(400)
+      expect(p.body?.ok).toBe(false)
+      expect(typeof p.body?.error).toBe('string')
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+    const detail = (await call(env, 'GET', `/api/orders/${CODE}`)).body
+    expect(detail?.order.status).toBe('received')
+    expect(detail?.order.finalTotal).toBeNull()
+    expect(detail?.events).toHaveLength(1)
+  })
+})
+
 describe('xoá đơn', () => {
   it('confirm sai → 400, đơn còn; đúng → đơn và events mất, không gửi mail', async () => {
     const env = adminEnv()
@@ -325,7 +521,7 @@ describe('lịch sử thay đổi', () => {
     const a = await audits(env)
     expect(a).toHaveLength(1)
     expect(a[0]).toMatchObject({ actor: 'other@x.com', action: 'order.status', target: CODE, notified: 1 })
-    expect(JSON.parse(a[0].detail)).toEqual({ from: 'received', to: 'printing', note: 'Bắt đầu in', customerEmailed: true })
+    expect(JSON.parse(a[0].detail)).toEqual({ from: 'received', to: 'printing', note: 'Bắt đầu in', sendEmail: true, customerEmailed: true })
     const mails = ownerMails()
     expect(mails).toHaveLength(1)
     expect(mails[0].subject).toBe(`[In 3D Trung] other@x.com đã đổi đơn ${CODE} sang Đang in 3D`)
@@ -412,6 +608,19 @@ describe('lịch sử thay đổi', () => {
     const a = await audits(env)
     expect(JSON.parse(a[0].detail).total).toBeNull()
     expect(a[0].notified).toBeNull()
+  })
+
+  it('xoá đơn có giá chốt → audit order.delete ưu tiên finalTotal thay vì estimate.total', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row({ estimate: JSON.stringify({ total: 125000 }) }))
+    await call(env, 'PATCH', `/api/orders/${CODE}/quote`, {
+      total: 180000, grams: 40, hours: 2, materialColor: 'PLA - Trắng',
+    })
+    await call(env, 'DELETE', `/api/orders/${CODE}`, { confirm: CODE })
+    const a = await audits(env)
+    const del = a.find((x) => x.action === 'order.delete')
+    expect(del).toBeDefined()
+    expect(JSON.parse(del!.detail).total).toBe(180000)
   })
 
   it('tạo / sửa màu → color.create / color.update có before/after', async () => {
