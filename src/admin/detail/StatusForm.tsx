@@ -1,36 +1,117 @@
 import { useState } from 'react'
 import { STATUS_LABEL, STATUSES, type OrderStatus } from '../../shared/orderStatus.ts'
-import { btnSolder, inputCls, sectionTitle } from '../ui/styles.ts'
+import type { FinalQuoteInput, OrderRow } from '../adminApi.ts'
+import { alertCls, btnSolder, inputCls, sectionTitle } from '../ui/styles.ts'
+import { prefillQuote, validateQuote, type QuoteDraft } from './quoteForm.ts'
 
-interface Props {
-  initial: OrderStatus
-  /** Trả true nếu lưu được (để xoá ô ghi chú) */
-  onSubmit: (status: OrderStatus, note: string) => Promise<boolean>
+/** Nhóm 4 ô nhập thông số chốt dùng chung cho StatusForm và OrderFacts. */
+export function QuoteFields({ draft, onChange }: { draft: QuoteDraft; onChange: (next: QuoteDraft) => void }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <label className="block">
+        <span className="text-[13px] font-semibold">Tổng tiền (VNĐ)</span>
+        <input
+          type="number"
+          inputMode="numeric"
+          min={1}
+          step={1}
+          value={draft.total}
+          onChange={(e) => onChange({ ...draft, total: e.target.value })}
+          className={`${inputCls} tnum mt-1`}
+        />
+      </label>
+      <label className="block">
+        <span className="text-[13px] font-semibold">Số gram nhựa (g)</span>
+        <input
+          type="number"
+          inputMode="decimal"
+          min={0}
+          step="any"
+          value={draft.grams}
+          onChange={(e) => onChange({ ...draft, grams: e.target.value })}
+          className={`${inputCls} tnum mt-1`}
+        />
+      </label>
+      <label className="block">
+        <span className="text-[13px] font-semibold">Số giờ in (giờ)</span>
+        <input
+          type="number"
+          inputMode="decimal"
+          min={0}
+          step="any"
+          value={draft.hours}
+          onChange={(e) => onChange({ ...draft, hours: e.target.value })}
+          className={`${inputCls} tnum mt-1`}
+        />
+      </label>
+      <label className="block">
+        <span className="text-[13px] font-semibold">Loại nhựa + màu</span>
+        <input
+          type="text"
+          maxLength={120}
+          value={draft.materialColor}
+          onChange={(e) => onChange({ ...draft, materialColor: e.target.value })}
+          className={`${inputCls} mt-1`}
+        />
+      </label>
+    </div>
+  )
 }
 
-export function StatusForm({ initial, onSubmit }: Props) {
-  const [status, setStatus] = useState<OrderStatus>(initial)
+interface Props {
+  order: OrderRow
+  /** Trả true nếu lưu được (để xoá ô ghi chú) */
+  onSubmit: (status: OrderStatus, note: string, opts: { sendEmail: boolean; quote?: FinalQuoteInput }) => Promise<boolean>
+}
+
+export function StatusForm({ order, onSubmit }: Props) {
+  const hasEmail = Boolean(order.customerEmail?.trim())
+  const [status, setStatus] = useState<OrderStatus>(order.status)
   const [note, setNote] = useState('')
+  const [sendEmail, setSendEmail] = useState(false)
+  const [quote, setQuote] = useState<QuoteDraft>(() => prefillQuote(order))
+  const [validationError, setValidationError] = useState('')
   const [busy, setBusy] = useState(false)
+
+  function handleStatusChange(nextStatus: OrderStatus) {
+    setStatus(nextStatus)
+    setSendEmail(hasEmail && nextStatus !== order.status)
+    if (nextStatus === 'paid') setQuote(prefillQuote(order))
+    setValidationError('')
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    setValidationError('')
+    let parsedQuote: FinalQuoteInput | undefined
+    if (status === 'paid') {
+      const check = validateQuote(quote)
+      if (!check.ok) {
+        setValidationError(check.error)
+        return
+      }
+      parsedQuote = check.value
+    }
     setBusy(true)
     try {
-      if (await onSubmit(status, note.trim())) setNote('')
+      const opts = parsedQuote ? { sendEmail: hasEmail ? sendEmail : false, quote: parsedQuote } : { sendEmail: hasEmail ? sendEmail : false }
+      if (await onSubmit(status, note.trim(), opts)) {
+        setNote('')
+        setSendEmail(false)
+      }
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4 rounded-[16px] bg-paper p-5 ring-1 ring-mist">
+    <form onSubmit={submit} noValidate className="space-y-4 rounded-[16px] bg-paper p-5 ring-1 ring-mist">
       <h2 className={sectionTitle}>Đổi trạng thái</h2>
       <label className="block">
         <span className="text-[14px] font-semibold">Trạng thái mới</span>
         <select
           value={status}
-          onChange={(e) => setStatus(e.target.value as OrderStatus)}
+          onChange={(e) => handleStatusChange(e.target.value as OrderStatus)}
           className={`${inputCls} mt-1.5 appearance-none bg-[length:16px] bg-[right_12px_center] bg-no-repeat pr-10`}
           style={{
             backgroundImage:
@@ -44,11 +125,35 @@ export function StatusForm({ initial, onSubmit }: Props) {
           ))}
         </select>
       </label>
+      {status === 'paid' && (
+        <div className="space-y-3 rounded-[12px] bg-fog p-4 ring-1 ring-mist">
+          <p className="text-[14px] font-semibold">Thông số chốt báo giá</p>
+          <QuoteFields draft={quote} onChange={setQuote} />
+        </div>
+      )}
       <label className="block">
         <span className="text-[14px] font-semibold">Ghi chú</span>
         <textarea value={note} maxLength={500} rows={3} onChange={(e) => setNote(e.target.value)} className={`${inputCls} mt-1.5 resize-y`} />
       </label>
       <p className="text-[13px] text-slate">Ghi chú này khách sẽ thấy trên trang tra cứu và trong email.</p>
+      {hasEmail ? (
+        <label className="flex items-center gap-2.5 text-[14px]">
+          <input
+            type="checkbox"
+            checked={sendEmail}
+            onChange={(e) => setSendEmail(e.target.checked)}
+            className="h-4 w-4 rounded border-mist accent-solder"
+          />
+          <span>Gửi email cho khách ({order.customerEmail})</span>
+        </label>
+      ) : (
+        <p className="text-[13px] text-slate">Đơn này không có email khách — chỉ lưu hệ thống.</p>
+      )}
+      {validationError && (
+        <p role="alert" className={alertCls}>
+          {validationError}
+        </p>
+      )}
       <button type="submit" disabled={busy} className={`${btnSolder} w-full sm:w-auto`}>
         {busy ? 'Đang lưu…' : 'Cập nhật'}
       </button>

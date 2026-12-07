@@ -4,10 +4,10 @@ import type { Stats } from '../adminApi.ts'
 /** Hàng số liệu phụ kiểu datasheet, có vạch ngăn, giống dải thông số dưới hero của web chính. */
 export function Datasheet({ stats }: { stats: Stats }) {
   const items = [
-    { label: 'Tạm tính 30 ngày', value: formatVnd(stats.estimate30Days), note: 'Không tính đơn đã huỷ' },
+    { label: 'Doanh thu 30 ngày', value: formatVnd(stats.estimate30Days), note: 'Giá chốt hoặc tạm tính, trừ đơn huỷ' },
     { label: 'Đơn 7 ngày qua', value: String(stats.last7Days), note: 'Tính theo ngày tạo' },
     { label: 'Đơn chưa có file', value: String(stats.pendingFiles), note: 'Chờ khách gửi file', warn: stats.pendingFiles > 0 },
-    { label: 'Chờ thanh toán', value: String(stats.byStatus.received), note: 'Đơn ở bước Đã nhận đơn' },
+    { label: 'Đang thanh toán', value: String(stats.byStatus.paid), note: 'Chờ khách chuyển khoản' },
   ]
   return (
     <dl className="grid grid-cols-2 border-y border-mist lg:grid-cols-4">

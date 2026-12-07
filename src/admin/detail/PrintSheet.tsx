@@ -79,14 +79,22 @@ export function PrintSheet({ order, files, items }: { order: OrderRow; files: Or
   const est = parseObj(order.estimate)
   const plate = files.find((f) => f.role === 'plate')
   const plateUrl = safeHref(plate?.driveUrl ?? null)
-  const bits = [
-    'BÀN IN',
-    typeof s?.material === 'string' ? s.material : '?',
-    `lớp ${num(s?.layerHeight) === null ? '?' : vnNum(num(s?.layerHeight)!, 2)}`,
-    order.colorName ?? 'chưa chọn màu',
-    num(est?.timeSec) === null ? '~?' : `~${formatDuration(num(est?.timeSec)!)}`,
-    num(est?.grams) === null ? '?g' : `${vnNum(num(est?.grams)!, 0)}g`,
-  ]
+  const layerBit = `lớp ${num(s?.layerHeight) === null ? '?' : vnNum(num(s?.layerHeight)!, 2)}`
+  const timeBit =
+    order.finalHours != null
+      ? formatDuration(Math.round(order.finalHours * 3600))
+      : num(est?.timeSec) === null
+        ? '~?'
+        : `~${formatDuration(num(est?.timeSec)!)}`
+  const gramsBit =
+    order.finalGrams != null
+      ? `${vnNum(order.finalGrams)}g`
+      : num(est?.grams) === null
+        ? '?g'
+        : `${vnNum(num(est?.grams)!, 0)}g`
+  const bits = order.finalMaterialColor
+    ? ['BÀN IN', order.finalMaterialColor, layerBit, timeBit, gramsBit]
+    : ['BÀN IN', typeof s?.material === 'string' ? s.material : '?', layerBit, order.colorName ?? 'chưa chọn màu', timeBit, gramsBit]
   return (
     <section>
       <h2 className={sectionTitle}>Phiếu in</h2>

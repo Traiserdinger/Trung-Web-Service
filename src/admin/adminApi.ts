@@ -47,6 +47,20 @@ export interface OrderListItem {
   statusUpdatedAt: string
 }
 
+export interface FinalQuoteInput {
+  total: number
+  grams: number
+  hours: number
+  materialColor: string
+}
+
+export interface FinalQuoteSnapshot {
+  finalTotal: number
+  finalGrams: number
+  finalHours: number
+  finalMaterialColor: string
+}
+
 export interface OrderRow extends Omit<OrderListItem, 'orderType'> {
   orderType: string
   consultReasons: string | null
@@ -67,6 +81,10 @@ export interface OrderRow extends Omit<OrderListItem, 'orderType'> {
   deliveryMethod: string
   pickupStore: string | null
   deliveryAddress: string | null
+  finalTotal?: number | null
+  finalGrams?: number | null
+  finalHours?: number | null
+  finalMaterialColor?: string | null
 }
 
 export interface OrderEvent {
@@ -128,10 +146,21 @@ export async function listOrders(f: { status: string; q: string; page: number })
 export const getOrder = (code: string) =>
   call<{ order: OrderRow; events: OrderEvent[]; files: OrderFileRow[]; items: OrderItemRow[] }>(`/api/orders/${encodeURIComponent(code)}`)
 
-export const setStatus = (code: string, status: OrderStatus, note?: string) =>
-  call<{ event: OrderEvent }>(`/api/orders/${encodeURIComponent(code)}/status`, {
+export const setStatus = (
+  code: string,
+  status: OrderStatus,
+  note?: string,
+  opts?: { sendEmail?: boolean; quote?: FinalQuoteInput },
+) =>
+  call<{ event: OrderEvent; quote?: FinalQuoteSnapshot }>(`/api/orders/${encodeURIComponent(code)}/status`, {
     method: 'POST',
-    body: { status, note },
+    body: { status, note, sendEmail: opts?.sendEmail, quote: opts?.quote },
+  })
+
+export const updateQuote = (code: string, body: FinalQuoteInput & { note?: string; sendEmail?: boolean }) =>
+  call<{ quote: FinalQuoteSnapshot; emailSent: boolean }>(`/api/orders/${encodeURIComponent(code)}/quote`, {
+    method: 'PATCH',
+    body,
   })
 
 export const deleteOrder = (code: string) =>
