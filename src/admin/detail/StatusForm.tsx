@@ -1,32 +1,37 @@
 import { useState } from 'react'
 import { STATUS_LABEL, STATUSES, type OrderStatus } from '../../shared/orderStatus.ts'
+import { formatVnd } from '../../utils/format.ts'
 import type { FinalQuoteInput, OrderRow } from '../adminApi.ts'
 import { alertCls, btnSolder, inputCls, sectionTitle } from '../ui/styles.ts'
-import { prefillQuote, validateQuote, type QuoteDraft } from './quoteForm.ts'
+import { parseVndTotal, prefillQuote, validateQuote, type QuoteDraft } from './quoteForm.ts'
 
 /** Nhóm 4 ô nhập thông số chốt dùng chung cho StatusForm và OrderFacts. */
 export function QuoteFields({ draft, onChange }: { draft: QuoteDraft; onChange: (next: QuoteDraft) => void }) {
+  const parsedTotal = parseVndTotal(draft.total)
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <label className="block">
-        <span className="text-[13px] font-semibold">Tổng tiền (VNĐ)</span>
-        <input
-          type="number"
-          inputMode="numeric"
-          min={1}
-          step={1}
-          value={draft.total}
-          onChange={(e) => onChange({ ...draft, total: e.target.value })}
-          className={`${inputCls} tnum mt-1`}
-        />
-      </label>
+      <div>
+        <label className="block">
+          <span className="text-[13px] font-semibold">Tổng tiền (VNĐ)</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            placeholder="vd: 150.000"
+            value={draft.total}
+            onChange={(e) => onChange({ ...draft, total: e.target.value })}
+            className={`${inputCls} tnum mt-1`}
+          />
+        </label>
+        {parsedTotal !== null && parsedTotal >= 1000 && (
+          <p className="tnum mt-1 text-[12px] text-slate">= {formatVnd(parsedTotal)}</p>
+        )}
+      </div>
       <label className="block">
         <span className="text-[13px] font-semibold">Số gram nhựa (g)</span>
         <input
-          type="number"
+          type="text"
           inputMode="decimal"
-          min={0}
-          step="any"
+          placeholder="vd: 42,5"
           value={draft.grams}
           onChange={(e) => onChange({ ...draft, grams: e.target.value })}
           className={`${inputCls} tnum mt-1`}
@@ -35,10 +40,9 @@ export function QuoteFields({ draft, onChange }: { draft: QuoteDraft; onChange: 
       <label className="block">
         <span className="text-[13px] font-semibold">Số giờ in (giờ)</span>
         <input
-          type="number"
+          type="text"
           inputMode="decimal"
-          min={0}
-          step="any"
+          placeholder="vd: 2,5"
           value={draft.hours}
           onChange={(e) => onChange({ ...draft, hours: e.target.value })}
           className={`${inputCls} tnum mt-1`}

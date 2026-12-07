@@ -366,6 +366,7 @@ describe('giá chốt & email thanh toán', () => {
   it('validate quote sai → 400 trên cả /status và /quote, DB không đổi', async () => {
     const badQuotes = [
       { ...validQuote, total: 0 },
+      { ...validQuote, total: 150 },
       { ...validQuote, total: 100.5 },
       { ...validQuote, total: 1_000_000_001 },
       { ...validQuote, grams: -1 },

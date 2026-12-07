@@ -212,6 +212,9 @@ Dùng chung cho cả hai endpoint:
 
 ## 9. Triển khai
 
-1. Cập nhật `apps-script/Code.gs` trên Google Apps Script và **deploy lại bản Web App mới** (để hỗ trợ `htmlBody`).
-2. Chạy migration `0006_final_quote.sql` trên D1 thật (`npm run deploy` tự chạy) và D1 preview nếu cần (`npx wrangler d1 migrations apply DB --remote --preview`).
-3. Deploy cả **Worker công khai** (`npm run deploy` — cập nhật `/tra-cuu`) và **Worker admin** (`npm run deploy:admin` — cập nhật API và giao diện admin).
+1. **Kiểm tra đơn cũ ở trạng thái `paid` trước khi deploy:** chạy `SELECT code FROM orders WHERE status = 'paid'` trên D1 thật; nếu còn đơn đã thanh toán theo nghĩa cũ, chuyển sang `printing` trước để khách không thấy nhầm nhãn "Đang thanh toán".
+2. Cập nhật `apps-script/Code.gs` trên Google Apps Script và **deploy lại bản Web App mới** (để hỗ trợ `htmlBody`).
+3. **Đúng thứ tự migrate → deploy công khai → deploy admin** (vì cả hai Worker đều truy vấn cột `final_*`):
+   - Chạy `npm run deploy` (tự chạy migration `0006_final_quote.sql` trên D1 thật và deploy Worker công khai cho `/tra-cuu`).
+   - Sau đó chạy `npm run deploy:admin` (deploy Worker admin).
+   - Với môi trường preview, chạy tay `npx wrangler d1 migrations apply DB --remote --preview` trước khi truy cập bản preview.

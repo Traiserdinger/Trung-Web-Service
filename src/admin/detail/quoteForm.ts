@@ -26,23 +26,32 @@ export function prefillQuote(order: OrderRow): QuoteDraft {
   }
 }
 
+/** Parse tổng tiền VNĐ: chấp nhận chữ số thuần ("150000") hoặc nhóm hàng nghìn ("150.000", "150,000", "150 000"). */
+export function parseVndTotal(raw: string): number | null {
+  const s = raw.trim()
+  if (!s) return null
+  if (!/^\d+$/.test(s) && !/^\d{1,3}([.,\s]\d{3})+$/.test(s)) return null
+  const n = Number(s.replace(/[.,\s]/g, ''))
+  return Number.isSafeInteger(n) ? n : null
+}
+
 /** Kiểm tra hợp lệ 4 ô thông số chốt phía client trước khi gửi server. */
 export function validateQuote(d: QuoteDraft): { ok: true; value: FinalQuoteInput } | { ok: false; error: string } {
-  const total = Number(d.total.trim())
-  if (!d.total.trim() || !Number.isInteger(total) || total <= 0) {
-    return { ok: false, error: 'Tổng tiền chốt phải là số nguyên lớn hơn 0.' }
+  const total = parseVndTotal(d.total)
+  if (total === null || total < 1000 || total > 1_000_000_000) {
+    return { ok: false, error: 'Tổng tiền chốt phải là số nguyên từ 1.000đ đến 1.000.000.000đ.' }
   }
   const grams = Number(d.grams.trim().replace(',', '.'))
-  if (!d.grams.trim() || !Number.isFinite(grams) || grams <= 0) {
-    return { ok: false, error: 'Số gram nhựa phải là số lớn hơn 0.' }
+  if (!d.grams.trim() || !Number.isFinite(grams) || grams <= 0 || grams > 100_000) {
+    return { ok: false, error: 'Số gram nhựa phải là số lớn hơn 0 và không quá 100.000g.' }
   }
   const hours = Number(d.hours.trim().replace(',', '.'))
-  if (!d.hours.trim() || !Number.isFinite(hours) || hours <= 0) {
-    return { ok: false, error: 'Số giờ in phải là số lớn hơn 0.' }
+  if (!d.hours.trim() || !Number.isFinite(hours) || hours <= 0 || hours > 10_000) {
+    return { ok: false, error: 'Số giờ in phải là số lớn hơn 0 và không quá 10.000 giờ.' }
   }
   const materialColor = d.materialColor.trim()
-  if (!materialColor) {
-    return { ok: false, error: 'Vui lòng nhập loại nhựa và màu.' }
+  if (!materialColor || materialColor.length > 120) {
+    return { ok: false, error: 'Vui lòng nhập loại nhựa và màu (tối đa 120 ký tự).' }
   }
   return { ok: true, value: { total, grams, hours, materialColor } }
 }

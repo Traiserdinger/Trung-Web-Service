@@ -27,8 +27,10 @@ export function vietQrUrl(amount: number, orderCode: string): string {
 /** Định dạng số giờ kiểu Việt, vd: 2 -> "2 giờ", 2.5 -> "2,5 giờ (2 giờ 30 phút)". */
 export function formatHoursVi(hours: number): string {
   const safe = Number.isFinite(hours) && hours > 0 ? hours : 0
+  if (safe === 0) return '0 giờ'
   if (Number.isInteger(safe)) return `${safe} giờ`
   const totalMin = Math.round(safe * 60)
+  if (totalMin === 0) return '1 phút'
   const h = Math.floor(totalMin / 60)
   const m = totalMin % 60
   if (m === 0) return `${h} giờ`

@@ -20,6 +20,7 @@ describe('formatHoursVi', () => {
     expect(formatHoursVi(2.5)).toBe('2,5 giờ (2 giờ 30 phút)')
     expect(formatHoursVi(0.5)).toBe('0,5 giờ (30 phút)')
     expect(formatHoursVi(1.25)).toBe('1,25 giờ (1 giờ 15 phút)')
+    expect(formatHoursVi(0.004)).toBe('1 phút')
   })
 })
 

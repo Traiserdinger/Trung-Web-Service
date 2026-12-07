@@ -14,6 +14,7 @@ import { auditInsert, notifyOwner, recordAudit } from './audit.ts'
 import { paymentEmail } from './paymentEmail.ts'
 
 const NOTE_MAX = 500
+const QUOTE_TOTAL_MIN = 1000
 const QUOTE_TOTAL_MAX = 1_000_000_000
 const QUOTE_GRAMS_MAX = 100_000
 const QUOTE_HOURS_MAX = 10_000
@@ -25,8 +26,8 @@ function parseQuote(raw: unknown): { ok: true; quote: FinalQuote } | { ok: false
     return { ok: false, error: 'Thông số giá chốt không hợp lệ' }
   }
   const r = raw as Record<string, unknown>
-  if (typeof r.total !== 'number' || !Number.isInteger(r.total) || r.total < 1 || r.total > QUOTE_TOTAL_MAX) {
-    return { ok: false, error: 'Thành tiền phải là số nguyên từ 1 đến 1.000.000.000đ' }
+  if (typeof r.total !== 'number' || !Number.isInteger(r.total) || r.total < QUOTE_TOTAL_MIN || r.total > QUOTE_TOTAL_MAX) {
+    return { ok: false, error: 'Thành tiền phải là số nguyên từ 1.000 đến 1.000.000.000đ' }
   }
   if (typeof r.grams !== 'number' || !Number.isFinite(r.grams) || r.grams <= 0 || r.grams > QUOTE_GRAMS_MAX) {
     return { ok: false, error: 'Khối lượng nhựa phải lớn hơn 0 và không quá 100.000g' }

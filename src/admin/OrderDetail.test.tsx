@@ -97,9 +97,9 @@ it('chọn Đang thanh toán → prefill 4 ô thông số chốt, gửi quote + 
 
   await u.selectOptions(screen.getByLabelText('Trạng thái mới'), 'paid')
   expect(checkbox).toBeChecked()
-  expect(screen.getByLabelText('Tổng tiền (VNĐ)')).toHaveValue(120_000)
-  expect(screen.getByLabelText('Số gram nhựa (g)')).toHaveValue(42)
-  expect(screen.getByLabelText('Số giờ in (giờ)')).toHaveValue(1.5)
+  expect(screen.getByLabelText('Tổng tiền (VNĐ)')).toHaveValue('120000')
+  expect(screen.getByLabelText('Số gram nhựa (g)')).toHaveValue('42')
+  expect(screen.getByLabelText('Số giờ in (giờ)')).toHaveValue('1.5')
   expect(screen.getByLabelText('Loại nhựa + màu')).toHaveValue('PLA - Đen')
 
   await u.clear(screen.getByLabelText('Tổng tiền (VNĐ)'))
@@ -202,8 +202,38 @@ it('chọn Đang thanh toán mà thiếu thông số chốt → hiện lỗi ti�
   await screen.findByText('Dòng thời gian')
   await u.selectOptions(screen.getByLabelText('Trạng thái mới'), 'paid')
   await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
-  expect(screen.getByRole('alert')).toHaveTextContent('Tổng tiền chốt phải là số nguyên lớn hơn 0.')
+  expect(screen.getByRole('alert')).toHaveTextContent('Tổng tiền chốt phải là số nguyên từ 1.000đ đến 1.000.000.000đ.')
   expect(api.setStatus).not.toHaveBeenCalled()
+})
+
+it('gõ 150.000 (dấu chấm ngăn hàng nghìn) và 42,5 / 2,5 (dấu phẩy) → parse đúng 150.000đ, hiện preview và chặn số < 1.000đ', async () => {
+  vi.mocked(api.getOrder).mockResolvedValue({ order, events: [ev0], files: [], items: [] })
+  vi.mocked(api.setStatus).mockResolvedValue({
+    event: { ...ev0, id: 2, status: 'paid', note: null, emailSent: 1 },
+    quote: { finalTotal: 150_000, finalGrams: 42.5, finalHours: 2.5, finalMaterialColor: 'PLA - Đen' },
+  })
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+
+  await u.selectOptions(screen.getByLabelText('Trạng thái mới'), 'paid')
+  await u.type(screen.getByLabelText('Tổng tiền (VNĐ)'), '150')
+  await u.type(screen.getByLabelText('Số gram nhựa (g)'), '42,5')
+  await u.type(screen.getByLabelText('Số giờ in (giờ)'), '2,5')
+  await u.clear(screen.getByLabelText('Loại nhựa + màu'))
+  await u.type(screen.getByLabelText('Loại nhựa + màu'), 'PLA - Đen')
+  await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('1.000đ')
+  expect(api.setStatus).not.toHaveBeenCalled()
+
+  await u.clear(screen.getByLabelText('Tổng tiền (VNĐ)'))
+  await u.type(screen.getByLabelText('Tổng tiền (VNĐ)'), '150.000')
+  expect(screen.getByText('= 150.000đ')).toBeInTheDocument()
+  await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
+  expect(api.setStatus).toHaveBeenCalledWith(order.code, 'paid', undefined, {
+    sendEmail: true,
+    quote: { total: 150_000, grams: 42.5, hours: 2.5, materialColor: 'PLA - Đen' },
+  })
 })
 
 it('đơn đang ở paid: sửa thông số chốt → StatusForm đồng bộ ngay giá trị mới', async () => {
@@ -241,9 +271,9 @@ it('đơn đang ở paid: sửa thông số chốt → StatusForm đồng bộ n
   await u.click(within(inlineForm).getByRole('button', { name: 'Lưu' }))
 
   expect(await screen.findByText('180.000đ')).toBeInTheDocument()
-  expect(screen.getByLabelText('Tổng tiền (VNĐ)')).toHaveValue(180_000)
-  expect(screen.getByLabelText('Số gram nhựa (g)')).toHaveValue(65)
-  expect(screen.getByLabelText('Số giờ in (giờ)')).toHaveValue(2.5)
+  expect(screen.getByLabelText('Tổng tiền (VNĐ)')).toHaveValue('180000')
+  expect(screen.getByLabelText('Số gram nhựa (g)')).toHaveValue('65')
+  expect(screen.getByLabelText('Số giờ in (giờ)')).toHaveValue('2.5')
   expect(screen.getByLabelText('Loại nhựa + màu')).toHaveValue('PETG - Trắng')
 
   await u.type(screen.getByLabelText('Ghi chú'), 'Cập nhật ghi chú')
