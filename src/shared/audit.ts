@@ -1,7 +1,13 @@
 // Lịch sử thay đổi của admin: kiểu dữ liệu và câu mô tả, dùng chung cho worker và trang quản trị.
 import { STATUS_LABEL, type OrderStatus } from './orderStatus.ts'
 
-export type AuditAction = 'order.status' | 'order.delete' | 'color.create' | 'color.update' | 'color.reorder'
+export type AuditAction =
+  | 'order.status'
+  | 'order.quote'
+  | 'order.delete'
+  | 'color.create'
+  | 'color.update'
+  | 'color.reorder'
 
 export interface AuditEntry {
   actor: string
@@ -23,6 +29,8 @@ export function describeAudit(e: AuditEntry): string {
       const to = str(d.to)
       return `đổi đơn ${e.target} sang ${STATUS_LABEL[to as OrderStatus] ?? to}`
     }
+    case 'order.quote':
+      return `cập nhật giá chốt đơn ${e.target}`
     case 'order.delete':
       return `xoá đơn ${e.target}`
     case 'color.create':

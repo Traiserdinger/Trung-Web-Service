@@ -129,10 +129,27 @@ describe('migration 0005', () => {
       .bind(CODE)
       .run()
     applyMigration(db, '0005')
-    const o = await getOrder(db, CODE)
+    // (DB dừng ở 0005 nên chưa có cột 0006: đọc trực tiếp bằng SQL thay vì getOrder)
+    const o = await db
+      .prepare(
+        'SELECT delivery_method AS deliveryMethod, pickup_store AS pickupStore, delivery_address AS deliveryAddress FROM orders WHERE code = ?',
+      )
+      .bind(CODE)
+      .first<{ deliveryMethod: string; pickupStore: string | null; deliveryAddress: string | null }>()
     expect(o?.deliveryMethod).toBe('staff')
     expect(o?.pickupStore).toBeNull()
     expect(o?.deliveryAddress).toBeNull()
+  })
+
+  it('migration 0006: thêm 4 cột final_* mặc định NULL cho đơn cũ', async () => {
+    const db = createFakeD1({ upTo: '0005' })
+    await insertOrder(db, row())
+    applyMigration(db, '0006')
+    const o = await getOrder(db, CODE)
+    expect(o?.finalTotal).toBeNull()
+    expect(o?.finalGrams).toBeNull()
+    expect(o?.finalHours).toBeNull()
+    expect(o?.finalMaterialColor).toBeNull()
   })
 
   it('insertOrder lưu và đọc lại cách nhận hàng', async () => {

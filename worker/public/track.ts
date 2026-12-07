@@ -45,6 +45,7 @@ export async function handleTrack(req: Request, env: Env): Promise<Response> {
     quantity: items.length ? items.reduce((n, i) => n + i.quantity, 0) : typeof settings.quantity === 'number' ? settings.quantity : 1,
     items,
     estimateTotal: typeof estimate.total === 'number' ? estimate.total : null,
+    finalTotal: order.finalTotal ?? null,
     status: order.status as OrderStatus,
     events: events.map((e) => ({ status: e.status as OrderStatus, note: e.note, at: e.createdAt })),
   }
