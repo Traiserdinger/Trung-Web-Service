@@ -117,7 +117,7 @@ async function handleStatus(
   // Ghi DB trước, gọi Apps Script sau: mail lỗi không làm mất thay đổi.
   const event = await changeStatus(env.DB, code, status, note, new Date().toISOString(), quote)
   let customerEmailed = false
-  if (sendEmail && order.customerEmail) {
+  if (sendEmail && order.customerEmail?.trim()) {
     const effectiveQuote = quote ?? orderQuote(order)
     const mail =
       status === 'paid' && effectiveQuote
@@ -167,7 +167,7 @@ async function handleQuote(
   // Ghi DB trước, gửi mail sau: lỗi gửi mail không làm mất dữ liệu giá chốt.
   await updateOrderQuote(env.DB, code, quote)
   let customerEmailed = false
-  if (sendEmail && order.customerEmail) {
+  if (sendEmail && order.customerEmail?.trim()) {
     try {
       customerEmailed = await callAppsScript(env, 'notifyStatus', paymentEmail(order, quote, note, env.PUBLIC_SITE_URL))
     } catch {

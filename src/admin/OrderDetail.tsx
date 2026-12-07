@@ -79,6 +79,9 @@ function OrderDetailBody({ code }: { code: string }) {
       const r = await updateQuote(code, body)
       setOrder((o) => (o ? { ...o, ...r.quote } : o))
       refreshStats?.()
+      if (body.sendEmail && !r.emailSent) {
+        setError('Đã lưu thông số chốt, nhưng không gửi được email cho khách.')
+      }
       return true
     } catch (err) {
       fail(err)

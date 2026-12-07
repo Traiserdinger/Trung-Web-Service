@@ -42,6 +42,17 @@ it('xoá đơn: không có link vì đơn đã mất', async () => {
   expect(screen.queryByRole('link')).toBeNull()
 })
 
+it('cập nhật giá chốt: mã đơn là link tới chi tiết đơn', async () => {
+  vi.mocked(api.listAudit).mockResolvedValue({
+    page: 1, pageSize: 50, total: 1,
+    entries: [entry({ action: 'order.quote', detail: { after: { total: 150000 } } })],
+  })
+  render(<HistoryPage />)
+  const link = await screen.findByRole('link', { name: CODE })
+  expect(link).toHaveAttribute('href', `#/orders/${CODE}`)
+  expect(link.parentElement).toHaveTextContent(`cập nhật giá chốt đơn ${CODE}`)
+})
+
 it('phân trang: Sau gọi trang 2, Trước quay lại trang 1', async () => {
   vi.mocked(api.listAudit).mockImplementation(async (page) => ({ page, pageSize: 50, total: 120, entries: [entry({ id: page })] }))
   render(<HistoryPage />)

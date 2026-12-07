@@ -21,7 +21,7 @@ const detailLines = (detail: Record<string, unknown>) => Object.entries(detail).
 function Summary({ e }: { e: AuditRow }) {
   const text = describeAudit(e)
   // Chỉ đơn còn tồn tại mới có link; xoá đơn thì không.
-  if (e.action !== 'order.status') return <>{text}</>
+  if (e.action !== 'order.status' && e.action !== 'order.quote') return <>{text}</>
   const [head, tail] = text.split(e.target)
   return (
     <>

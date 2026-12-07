@@ -69,7 +69,13 @@ export function StatusForm({ order, onSubmit }: Props) {
   const [status, setStatus] = useState<OrderStatus>(order.status)
   const [note, setNote] = useState('')
   const [sendEmail, setSendEmail] = useState(false)
+  const quoteKey = `${order.finalTotal ?? ''}|${order.finalGrams ?? ''}|${order.finalHours ?? ''}|${order.finalMaterialColor ?? ''}`
+  const [prevQuoteKey, setPrevQuoteKey] = useState(quoteKey)
   const [quote, setQuote] = useState<QuoteDraft>(() => prefillQuote(order))
+  if (quoteKey !== prevQuoteKey) {
+    setPrevQuoteKey(quoteKey)
+    setQuote(prefillQuote(order))
+  }
   const [validationError, setValidationError] = useState('')
   const [busy, setBusy] = useState(false)
 

@@ -188,5 +188,6 @@ describe('PATCH /api/orders/:code/quote — ghi lịch sử order.quote', () => 
     const ownerMail = sentData(fetchMock.mock.calls[0])
     expect(ownerMail.to).toBe('trung@x.com')
     expect(ownerMail.subject).toBe(`[In 3D Trung] khang@x.com đã cập nhật giá chốt đơn ${CODE}`)
+    expect(ownerMail.text).toContain(`${ORIGIN}/#/orders/${CODE}`)
   })
 })

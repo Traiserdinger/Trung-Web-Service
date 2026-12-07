@@ -29,7 +29,7 @@ function ownerMail(to: string, e: AuditEntry, at: string, origin: string) {
     ...detailLines(e.detail),
   ]
   // Chỉ thao tác trên đơn còn tồn tại mới có link.
-  if (e.action === 'order.status') lines.push('', `Xem đơn: ${origin}/#/orders/${encodeURIComponent(e.target)}`)
+  if (e.action === 'order.status' || e.action === 'order.quote') lines.push('', `Xem đơn: ${origin}/#/orders/${encodeURIComponent(e.target)}`)
   return { to, subject: `[In 3D Trung] ${e.actor} đã ${summary}`, text: lines.join('\n') }
 }
 
