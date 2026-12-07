@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import * as api from './adminApi.ts'
@@ -24,7 +24,7 @@ it("đổi sang 'Đang giao hàng' + ghi chú → setStatus và timeline thêm d
   await u.selectOptions(screen.getByLabelText('Trạng thái mới'), 'shipping')
   await u.type(screen.getByLabelText('Ghi chú'), 'GHN 123')
   await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
-  expect(api.setStatus).toHaveBeenCalledWith(order.code, 'shipping', 'GHN 123')
+  expect(api.setStatus).toHaveBeenCalledWith(order.code, 'shipping', 'GHN 123', { sendEmail: true })
   expect(await screen.findByText('GHN 123')).toBeInTheDocument()
   expect(screen.getByText('Email đã gửi')).toBeInTheDocument()
   expect(screen.getAllByRole('listitem')).toHaveLength(2)
@@ -75,4 +75,237 @@ it('đơn nhận tại cửa hàng Đinh Hòa → hiện địa chỉ cửa hàn
   render(<OrderDetail code={order.code} />)
   await screen.findByText('Dòng thời gian')
   expect(screen.getByText('Nhận tại cửa hàng · 26 Đinh Hòa, Phường Phú Định, TP.HCM')).toBeInTheDocument()
+})
+
+it('chọn Đang thanh toán → prefill 4 ô thông số chốt, gửi quote + sendEmail khi submit', async () => {
+  const withEst: api.OrderRow = {
+    ...order,
+    settings: JSON.stringify({ material: 'PLA', layerHeight: 0.2, infillPercent: 20, wallLoops: 2, quantity: 1 }),
+    estimate: JSON.stringify({ total: 120_000, grams: 42, timeSec: 5400 }),
+  }
+  vi.mocked(api.getOrder).mockResolvedValue({ order: withEst, events: [ev0], files: [], items: [] })
+  vi.mocked(api.setStatus).mockResolvedValue({
+    event: { ...ev0, id: 2, status: 'paid', note: 'Mời chuyển khoản', emailSent: 1 },
+    quote: { finalTotal: 150_000, finalGrams: 50, finalHours: 2, finalMaterialColor: 'PLA - Đen' },
+  })
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+
+  const checkbox = screen.getByRole('checkbox', { name: /Gửi email cho khách \(an@example\.com\)/ })
+  expect(checkbox).not.toBeChecked()
+
+  await u.selectOptions(screen.getByLabelText('Trạng thái mới'), 'paid')
+  expect(checkbox).toBeChecked()
+  expect(screen.getByLabelText('Tổng tiền (VNĐ)')).toHaveValue('120000')
+  expect(screen.getByLabelText('Số gram nhựa (g)')).toHaveValue('42')
+  expect(screen.getByLabelText('Số giờ in (giờ)')).toHaveValue('1.5')
+  expect(screen.getByLabelText('Loại nhựa + màu')).toHaveValue('PLA - Đen')
+
+  await u.clear(screen.getByLabelText('Tổng tiền (VNĐ)'))
+  await u.type(screen.getByLabelText('Tổng tiền (VNĐ)'), '150000')
+  await u.clear(screen.getByLabelText('Số gram nhựa (g)'))
+  await u.type(screen.getByLabelText('Số gram nhựa (g)'), '50')
+  await u.clear(screen.getByLabelText('Số giờ in (giờ)'))
+  await u.type(screen.getByLabelText('Số giờ in (giờ)'), '2')
+  await u.type(screen.getByLabelText('Ghi chú'), 'Mời chuyển khoản')
+  await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
+
+  expect(api.setStatus).toHaveBeenCalledWith(order.code, 'paid', 'Mời chuyển khoản', {
+    sendEmail: true,
+    quote: { total: 150_000, grams: 50, hours: 2, materialColor: 'PLA - Đen' },
+  })
+  expect(await screen.findByText('Thông số chốt')).toBeInTheDocument()
+  expect(screen.getByText('150.000đ')).toBeInTheDocument()
+  expect(screen.getByText('Tạm tính ban đầu')).toBeInTheDocument()
+})
+
+it('bỏ tick checkbox Gửi email → gọi setStatus với sendEmail: false', async () => {
+  vi.mocked(api.getOrder).mockResolvedValue({ order, events: [ev0], files: [], items: [] })
+  vi.mocked(api.setStatus).mockResolvedValue({ event: { ...ev0, id: 2, status: 'printing', note: null, emailSent: null } })
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+  await u.selectOptions(screen.getByLabelText('Trạng thái mới'), 'printing')
+  const checkbox = screen.getByRole('checkbox', { name: /Gửi email cho khách/ })
+  expect(checkbox).toBeChecked()
+  await u.click(checkbox)
+  expect(checkbox).not.toBeChecked()
+  await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
+  expect(api.setStatus).toHaveBeenCalledWith(order.code, 'printing', undefined, { sendEmail: false })
+})
+
+it('đơn không có email → ẩn checkbox, hiện câu thông báo và gửi sendEmail: false', async () => {
+  const noEmail: api.OrderRow = { ...order, customerEmail: null }
+  vi.mocked(api.getOrder).mockResolvedValue({ order: noEmail, events: [ev0], files: [], items: [] })
+  vi.mocked(api.setStatus).mockResolvedValue({ event: { ...ev0, id: 2, status: 'printing', note: null, emailSent: null } })
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+  expect(screen.queryByRole('checkbox', { name: /Gửi email/ })).toBeNull()
+  expect(screen.getByText('Đơn này không có email khách — chỉ lưu hệ thống.')).toBeInTheDocument()
+  await u.selectOptions(screen.getByLabelText('Trạng thái mới'), 'printing')
+  await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
+  expect(api.setStatus).toHaveBeenCalledWith(order.code, 'printing', undefined, { sendEmail: false })
+})
+
+it('nút Nhập/Sửa thông số chốt gọi updateQuote và cập nhật khối Thông số chốt', async () => {
+  const withEst: api.OrderRow = {
+    ...order,
+    settings: JSON.stringify({ material: 'PLA', layerHeight: 0.2, infillPercent: 20, wallLoops: 2, quantity: 1 }),
+    estimate: JSON.stringify({ total: 100_000, grams: 30, timeSec: 3600 }),
+  }
+  vi.mocked(api.getOrder).mockResolvedValue({ order: withEst, events: [ev0], files: [], items: [] })
+  vi.mocked(api.updateQuote).mockResolvedValue({
+    quote: { finalTotal: 135_000, finalGrams: 40, finalHours: 1.75, finalMaterialColor: 'PETG - Đen' },
+    emailSent: false,
+  })
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+
+  await u.click(screen.getByRole('button', { name: 'Nhập thông số chốt' }))
+  const resendCheckbox = screen.getByRole('checkbox', { name: /Gửi lại email yêu cầu thanh toán cho khách \(an@example\.com\)/ })
+  expect(resendCheckbox).not.toBeChecked()
+
+  await u.clear(screen.getByLabelText('Tổng tiền (VNĐ)'))
+  await u.type(screen.getByLabelText('Tổng tiền (VNĐ)'), '135000')
+  await u.clear(screen.getByLabelText('Số gram nhựa (g)'))
+  await u.type(screen.getByLabelText('Số gram nhựa (g)'), '40')
+  await u.clear(screen.getByLabelText('Số giờ in (giờ)'))
+  await u.type(screen.getByLabelText('Số giờ in (giờ)'), '1.75')
+  await u.clear(screen.getByLabelText('Loại nhựa + màu'))
+  await u.type(screen.getByLabelText('Loại nhựa + màu'), 'PETG - Đen')
+  await u.click(screen.getByRole('button', { name: 'Lưu' }))
+
+  expect(api.updateQuote).toHaveBeenCalledWith(order.code, {
+    total: 135_000,
+    grams: 40,
+    hours: 1.75,
+    materialColor: 'PETG - Đen',
+    note: undefined,
+    sendEmail: false,
+  })
+  expect(await screen.findByText('Thông số chốt')).toBeInTheDocument()
+  expect(screen.getByText('135.000đ')).toBeInTheDocument()
+  expect(screen.getByText('40 g')).toBeInTheDocument()
+  expect(screen.getByText('1,75 giờ')).toBeInTheDocument()
+  expect(screen.getByText('PETG - Đen')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Sửa thông số chốt' })).toBeInTheDocument()
+})
+
+it('chọn Đang thanh toán mà thiếu thông số chốt → hiện lỗi tiếng Việt, không gọi setStatus', async () => {
+  vi.mocked(api.getOrder).mockResolvedValue({ order, events: [ev0], files: [], items: [] })
+  vi.mocked(api.setStatus).mockClear()
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+  await u.selectOptions(screen.getByLabelText('Trạng thái mới'), 'paid')
+  await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('Tổng tiền chốt phải là số nguyên từ 1.000đ đến 1.000.000.000đ.')
+  expect(api.setStatus).not.toHaveBeenCalled()
+})
+
+it('gõ 150.000 (dấu chấm ngăn hàng nghìn) và 42,5 / 2,5 (dấu phẩy) → parse đúng 150.000đ, hiện preview và chặn số < 1.000đ', async () => {
+  vi.mocked(api.getOrder).mockResolvedValue({ order, events: [ev0], files: [], items: [] })
+  vi.mocked(api.setStatus).mockResolvedValue({
+    event: { ...ev0, id: 2, status: 'paid', note: null, emailSent: 1 },
+    quote: { finalTotal: 150_000, finalGrams: 42.5, finalHours: 2.5, finalMaterialColor: 'PLA - Đen' },
+  })
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+
+  await u.selectOptions(screen.getByLabelText('Trạng thái mới'), 'paid')
+  await u.type(screen.getByLabelText('Tổng tiền (VNĐ)'), '150')
+  await u.type(screen.getByLabelText('Số gram nhựa (g)'), '42,5')
+  await u.type(screen.getByLabelText('Số giờ in (giờ)'), '2,5')
+  await u.clear(screen.getByLabelText('Loại nhựa + màu'))
+  await u.type(screen.getByLabelText('Loại nhựa + màu'), 'PLA - Đen')
+  await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('1.000đ')
+  expect(api.setStatus).not.toHaveBeenCalled()
+
+  await u.clear(screen.getByLabelText('Tổng tiền (VNĐ)'))
+  await u.type(screen.getByLabelText('Tổng tiền (VNĐ)'), '150.000')
+  expect(screen.getByText('= 150.000đ')).toBeInTheDocument()
+  await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
+  expect(api.setStatus).toHaveBeenCalledWith(order.code, 'paid', undefined, {
+    sendEmail: true,
+    quote: { total: 150_000, grams: 42.5, hours: 2.5, materialColor: 'PLA - Đen' },
+  })
+})
+
+it('đơn đang ở paid: sửa thông số chốt → StatusForm đồng bộ ngay giá trị mới', async () => {
+  const paidOrder: api.OrderRow = {
+    ...order,
+    status: 'paid',
+    finalTotal: 150_000,
+    finalGrams: 50,
+    finalHours: 2,
+    finalMaterialColor: 'PLA - Đen',
+  }
+  vi.mocked(api.getOrder).mockResolvedValue({ order: paidOrder, events: [ev0], files: [], items: [] })
+  vi.mocked(api.updateQuote).mockResolvedValue({
+    quote: { finalTotal: 180_000, finalGrams: 65, finalHours: 2.5, finalMaterialColor: 'PETG - Trắng' },
+    emailSent: false,
+  })
+  vi.mocked(api.setStatus).mockResolvedValue({
+    event: { ...ev0, id: 2, status: 'paid', note: 'Cập nhật ghi chú', emailSent: null },
+    quote: { finalTotal: 180_000, finalGrams: 65, finalHours: 2.5, finalMaterialColor: 'PETG - Trắng' },
+  })
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+
+  await u.click(screen.getByRole('button', { name: 'Sửa thông số chốt' }))
+  const inlineForm = screen.getByRole('button', { name: 'Lưu' }).closest('form')!
+  await u.clear(within(inlineForm).getByLabelText('Tổng tiền (VNĐ)'))
+  await u.type(within(inlineForm).getByLabelText('Tổng tiền (VNĐ)'), '180000')
+  await u.clear(within(inlineForm).getByLabelText('Số gram nhựa (g)'))
+  await u.type(within(inlineForm).getByLabelText('Số gram nhựa (g)'), '65')
+  await u.clear(within(inlineForm).getByLabelText('Số giờ in (giờ)'))
+  await u.type(within(inlineForm).getByLabelText('Số giờ in (giờ)'), '2.5')
+  await u.clear(within(inlineForm).getByLabelText('Loại nhựa + màu'))
+  await u.type(within(inlineForm).getByLabelText('Loại nhựa + màu'), 'PETG - Trắng')
+  await u.click(within(inlineForm).getByRole('button', { name: 'Lưu' }))
+
+  expect(await screen.findByText('180.000đ')).toBeInTheDocument()
+  expect(screen.getByLabelText('Tổng tiền (VNĐ)')).toHaveValue('180000')
+  expect(screen.getByLabelText('Số gram nhựa (g)')).toHaveValue('65')
+  expect(screen.getByLabelText('Số giờ in (giờ)')).toHaveValue('2.5')
+  expect(screen.getByLabelText('Loại nhựa + màu')).toHaveValue('PETG - Trắng')
+
+  await u.type(screen.getByLabelText('Ghi chú'), 'Cập nhật ghi chú')
+  await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
+  expect(api.setStatus).toHaveBeenCalledWith(order.code, 'paid', 'Cập nhật ghi chú', {
+    sendEmail: false,
+    quote: { total: 180_000, grams: 65, hours: 2.5, materialColor: 'PETG - Trắng' },
+  })
+})
+
+it('updateQuote có sendEmail: true nhưng emailSent: false → vẫn cập nhật giá chốt và hiện cảnh báo', async () => {
+  const withEst: api.OrderRow = {
+    ...order,
+    settings: JSON.stringify({ material: 'PLA', layerHeight: 0.2, infillPercent: 20, wallLoops: 2, quantity: 1 }),
+    estimate: JSON.stringify({ total: 100_000, grams: 30, timeSec: 3600 }),
+  }
+  vi.mocked(api.getOrder).mockResolvedValue({ order: withEst, events: [ev0], files: [], items: [] })
+  vi.mocked(api.updateQuote).mockResolvedValue({
+    quote: { finalTotal: 135_000, finalGrams: 30, finalHours: 1, finalMaterialColor: 'PLA - Đen' },
+    emailSent: false,
+  })
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+
+  await u.click(screen.getByRole('button', { name: 'Nhập thông số chốt' }))
+  await u.clear(screen.getByLabelText('Tổng tiền (VNĐ)'))
+  await u.type(screen.getByLabelText('Tổng tiền (VNĐ)'), '135000')
+  await u.click(screen.getByRole('checkbox', { name: /Gửi lại email yêu cầu thanh toán/ }))
+  await u.click(screen.getByRole('button', { name: 'Lưu' }))
+
+  expect(await screen.findByText('135.000đ')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Lưu' })).toBeNull()
+  expect(screen.getByRole('alert')).toHaveTextContent('Đã lưu thông số chốt, nhưng không gửi được email cho khách.')
 })

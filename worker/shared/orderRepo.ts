@@ -29,6 +29,17 @@ export interface OrderRow {
   deliveryMethod: 'pickup' | 'staff' | 'spx'
   pickupStore: string | null
   deliveryAddress: string | null
+  finalTotal?: number | null
+  finalGrams?: number | null
+  finalHours?: number | null
+  finalMaterialColor?: string | null
+}
+
+export interface FinalQuote {
+  total: number
+  grams: number
+  hours: number
+  materialColor: string
 }
 
 export interface ColorRow {
@@ -64,7 +75,9 @@ const ORDER_COLS = `code, created_at AS createdAt, order_type AS orderType, cons
   color_id AS colorId, color_name AS colorName, color_hex AS colorHex, file_name AS fileName,
   file_size AS fileSize, file_delivery AS fileDelivery, file_status AS fileStatus, drive_url AS driveUrl,
   fingerprint, status, status_updated_at AS statusUpdatedAt, delivery_method AS deliveryMethod,
-  pickup_store AS pickupStore, delivery_address AS deliveryAddress`
+  pickup_store AS pickupStore, delivery_address AS deliveryAddress,
+  final_total AS finalTotal, final_grams AS finalGrams, final_hours AS finalHours,
+  final_material_color AS finalMaterialColor`
 
 export async function getOrder(db: D1Database, code: string): Promise<OrderRow | null> {
   return db.prepare(`SELECT ${ORDER_COLS} FROM orders WHERE code = ?`).bind(code).first<OrderRow>()
@@ -312,21 +325,42 @@ export async function listOrders(
   return { orders: results, total: total?.n ?? 0 }
 }
 
-// Đổi trạng thái và ghi event trong một batch; trả event vừa tạo (emailSent NULL).
+// Đổi trạng thái và ghi event trong một batch; nếu có quote thì lưu đồng thời 4 cột giá chốt.
 export async function changeStatus(
   db: D1Database,
   code: string,
   status: string,
   note: string | null,
   at: string,
+  quote?: FinalQuote,
 ): Promise<OrderEvent> {
+  const updateOrder = quote
+    ? db
+        .prepare(
+          `UPDATE orders
+           SET status = ?, status_updated_at = ?,
+               final_total = ?, final_grams = ?, final_hours = ?, final_material_color = ?
+           WHERE code = ?`,
+        )
+        .bind(status, at, quote.total, quote.grams, quote.hours, quote.materialColor, code)
+    : db.prepare('UPDATE orders SET status = ?, status_updated_at = ? WHERE code = ?').bind(status, at, code)
   const res = await db.batch([
-    db.prepare('UPDATE orders SET status = ?, status_updated_at = ? WHERE code = ?').bind(status, at, code),
+    updateOrder,
     db
       .prepare('INSERT INTO order_events (order_code, status, note, created_at, email_sent) VALUES (?, ?, ?, ?, NULL)')
       .bind(code, status, note, at),
   ])
   return { id: res[1].meta.last_row_id, orderCode: code, status, note, createdAt: at, emailSent: null }
+}
+
+// Cập nhật 4 cột thông số chốt thực tế của đơn.
+export async function updateOrderQuote(db: D1Database, code: string, quote: FinalQuote): Promise<void> {
+  await db
+    .prepare(
+      'UPDATE orders SET final_total = ?, final_grams = ?, final_hours = ?, final_material_color = ? WHERE code = ?',
+    )
+    .bind(quote.total, quote.grams, quote.hours, quote.materialColor, code)
+    .run()
 }
 
 export async function setEventEmailSent(db: D1Database, eventId: number, sent: boolean): Promise<void> {
@@ -432,9 +466,15 @@ export async function getStats(db: D1Database, now: Date, statuses: readonly str
     db.prepare('SELECT COUNT(*) AS n FROM orders WHERE created_at >= ?').bind(before(7 * DAY)).first<{ n: number }>(),
     db
       .prepare(
-        `SELECT COALESCE(SUM(json_extract(estimate, '$.total')), 0) AS n FROM orders
-         WHERE status != 'cancelled' AND created_at >= ? AND json_valid(estimate)
-           AND json_type(estimate, '$.total') IN ('integer', 'real')`,
+        `SELECT COALESCE(SUM(
+           CASE
+             WHEN final_total IS NOT NULL THEN final_total
+             WHEN json_valid(estimate) AND json_type(estimate, '$.total') IN ('integer', 'real')
+               THEN json_extract(estimate, '$.total')
+             ELSE 0
+           END
+         ), 0) AS n FROM orders
+         WHERE status != 'cancelled' AND created_at >= ?`,
       )
       .bind(before(30 * DAY))
       .first<{ n: number }>(),

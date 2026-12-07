@@ -5,7 +5,7 @@ import { OrderLine, OrderLineHead } from '../ui/OrderLine.tsx'
 import { sectionTitle } from '../ui/styles.ts'
 
 const reason = (o: OrderListItem) =>
-  o.fileStatus === 'pending' ? `Tạo ${ago(o.createdAt)}` : `Chờ thanh toán từ ${ago(o.createdAt)}`
+  o.fileStatus === 'pending' ? `Tạo ${ago(o.createdAt)}` : `Đã nhận từ ${ago(o.createdAt)}`
 
 /** Danh sách "Cần xử lý": đơn chưa có file, rồi đơn đã nhận quá 24 giờ. */
 export function Attention({ orders }: { orders: OrderListItem[] }) {
@@ -19,7 +19,7 @@ export function Attention({ orders }: { orders: OrderListItem[] }) {
           Xem tất cả đơn
         </a>
       </div>
-      <p className="mt-1 text-[15px] text-slate">Đơn chưa có file, và đơn đã nhận quá 24 giờ mà chưa thanh toán.</p>
+      <p className="mt-1 text-[15px] text-slate">Đơn chưa có file, và đơn đã nhận quá 24 giờ chưa báo giá / xử lý.</p>
       {orders.length === 0 ? (
         <p className="mt-6 rounded-[16px] bg-fog px-5 py-6 text-[15px] text-slate">Không có việc tồn đọng. Mọi đơn đều đang chạy đúng nhịp.</p>
       ) : (

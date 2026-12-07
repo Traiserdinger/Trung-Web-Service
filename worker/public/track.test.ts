@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { insertOrder, type OrderItemRow, type OrderRow } from '../shared/orderRepo.ts'
+import { insertOrder, updateOrderQuote, type OrderItemRow, type OrderRow } from '../shared/orderRepo.ts'
 import { makeEnv } from '../test/env.ts'
 import { handleTrack } from './track.ts'
 
@@ -71,5 +71,29 @@ describe('POST /api/track', () => {
     const body = JSON.parse(await (await track(env, { code: row.code, phone: '0913014605' })).text())
     expect(body.order.items).toEqual([])
     expect(body.order.quantity).toBe(2)
+  })
+
+  it('đơn chưa chốt giá trả finalTotal: null', async () => {
+    const env = await seeded()
+    const body = JSON.parse(await (await track(env, { code: row.code, phone: '0913014605' })).text())
+    expect(body.order.finalTotal).toBeNull()
+  })
+
+  it('đơn đã chốt giá trả finalTotal === 145000 và không lộ thông tin khách', async () => {
+    const env = await seeded()
+    await updateOrderQuote(env.DB, row.code, {
+      total: 145000,
+      grams: 42.5,
+      hours: 3.2,
+      materialColor: 'PETG Đen',
+    })
+    const text = await (await track(env, { code: row.code, phone: '0913014605' })).text()
+    const body = JSON.parse(text)
+    expect(body.order.finalTotal).toBe(145000)
+    expect(body.order).not.toHaveProperty('customerName')
+    expect(body.order).not.toHaveProperty('customerPhone')
+    expect(body.order).not.toHaveProperty('customerEmail')
+    expect(body.order).not.toHaveProperty('deliveryAddress')
+    for (const leak of ['phone', 'email', 'name', 'Secret', '0913', 'secret@', 'ghi chu']) expect(text).not.toContain(leak)
   })
 })

@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react'
 import type { OrderStatus } from '../shared/orderStatus.ts'
-import { deleteOrder, getOrder, setStatus, type OrderEvent, type OrderFileRow, type OrderItemRow, type OrderRow } from './adminApi.ts'
+import {
+  deleteOrder,
+  getOrder,
+  setStatus,
+  updateQuote,
+  type FinalQuoteInput,
+  type OrderEvent,
+  type OrderFileRow,
+  type OrderItemRow,
+  type OrderRow,
+} from './adminApi.ts'
 import { DeleteDialog } from './DeleteDialog.tsx'
 import { PrintSheet } from './detail/PrintSheet.tsx'
 import { OrderFacts } from './detail/OrderFacts.tsx'
@@ -48,14 +58,30 @@ function OrderDetailBody({ code }: { code: string }) {
     }
   }, [code, fail])
 
-  async function save(status: OrderStatus, note: string) {
+  async function save(status: OrderStatus, note: string, opts: { sendEmail: boolean; quote?: FinalQuoteInput }) {
     setError('')
     try {
-      const r = await setStatus(code, status, note || undefined)
+      const r = await setStatus(code, status, note || undefined, opts)
       setEvents((prev) => [...prev, r.event])
-      setOrder((o) => (o ? { ...o, status } : o))
+      setOrder((o) => (o ? { ...o, status, ...(r.quote ?? {}) } : o))
       setBump((b) => b + 1)
       refreshStats?.()
+      return true
+    } catch (err) {
+      fail(err)
+      return false
+    }
+  }
+
+  async function saveQuote(body: FinalQuoteInput & { note?: string; sendEmail: boolean }) {
+    setError('')
+    try {
+      const r = await updateQuote(code, body)
+      setOrder((o) => (o ? { ...o, ...r.quote } : o))
+      refreshStats?.()
+      if (body.sendEmail && !r.emailSent) {
+        setError('Đã lưu thông số chốt, nhưng không gửi được email cho khách.')
+      }
       return true
     } catch (err) {
       fail(err)
@@ -118,11 +144,11 @@ function OrderDetailBody({ code }: { code: string }) {
           <div className="grid gap-12 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-14">
             <div className="space-y-12">
               {items.length > 0 && <PrintSheet order={order} files={files} items={items} />}
-              <OrderFacts o={order} />
+              <OrderFacts o={order} onUpdateQuote={saveQuote} />
             </div>
             <div className="order-first space-y-8 lg:order-none">
               <Timeline events={events} />
-              <StatusForm initial={order.status} onSubmit={save} />
+              <StatusForm order={order} onSubmit={save} />
               <div className="border-t border-mist pt-6">
                 <p className="text-[14px] text-slate">Đơn thử, đơn trùng hoặc spam: xoá hẳn khỏi hệ thống.</p>
                 <button

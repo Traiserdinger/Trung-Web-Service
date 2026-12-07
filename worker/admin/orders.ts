@@ -5,13 +5,66 @@ import { callAppsScript } from '../shared/appsScript.ts'
 import type { Env } from '../shared/env.ts'
 import { json, readJson } from '../shared/http.ts'
 import {
-  changeStatus, deleteOrder, ensureOrderChildren, getOrder, listEvents, listOrderFiles, listOrderItems, listOrders, PAGE_SIZE, setEventEmailSent, type OrderRow,
+  changeStatus, deleteOrder, ensureOrderChildren, getOrder, listEvents, listOrderFiles, listOrderItems, listOrders,
+  PAGE_SIZE, setEventEmailSent, updateOrderQuote, type FinalQuote, type OrderRow,
 } from '../shared/orderRepo.ts'
 import { vnTime } from '../shared/vnTime.ts'
 import type { AuditEntry } from '../../src/shared/audit.ts'
 import { auditInsert, notifyOwner, recordAudit } from './audit.ts'
+import { paymentEmail } from './paymentEmail.ts'
 
 const NOTE_MAX = 500
+const QUOTE_TOTAL_MIN = 1000
+const QUOTE_TOTAL_MAX = 1_000_000_000
+const QUOTE_GRAMS_MAX = 100_000
+const QUOTE_HOURS_MAX = 10_000
+const QUOTE_MATERIAL_MAX = 120
+
+// Kiểm tra 4 thông số chốt thực tế của đơn.
+function parseQuote(raw: unknown): { ok: true; quote: FinalQuote } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'Thông số giá chốt không hợp lệ' }
+  }
+  const r = raw as Record<string, unknown>
+  if (typeof r.total !== 'number' || !Number.isInteger(r.total) || r.total < QUOTE_TOTAL_MIN || r.total > QUOTE_TOTAL_MAX) {
+    return { ok: false, error: 'Thành tiền phải là số nguyên từ 1.000 đến 1.000.000.000đ' }
+  }
+  if (typeof r.grams !== 'number' || !Number.isFinite(r.grams) || r.grams <= 0 || r.grams > QUOTE_GRAMS_MAX) {
+    return { ok: false, error: 'Khối lượng nhựa phải lớn hơn 0 và không quá 100.000g' }
+  }
+  if (typeof r.hours !== 'number' || !Number.isFinite(r.hours) || r.hours <= 0 || r.hours > QUOTE_HOURS_MAX) {
+    return { ok: false, error: 'Thời gian in phải lớn hơn 0 và không quá 10.000 giờ' }
+  }
+  const materialColor = typeof r.materialColor === 'string' ? r.materialColor.trim() : ''
+  if (materialColor.length < 1 || materialColor.length > QUOTE_MATERIAL_MAX) {
+    return { ok: false, error: 'Vật liệu và màu phải từ 1 đến 120 ký tự' }
+  }
+  return { ok: true, quote: { total: r.total, grams: r.grams, hours: r.hours, materialColor } }
+}
+
+const quoteResponse = (q: FinalQuote) => ({
+  finalTotal: q.total,
+  finalGrams: q.grams,
+  finalHours: q.hours,
+  finalMaterialColor: q.materialColor,
+})
+
+function orderQuote(order: OrderRow): FinalQuote | null {
+  if (
+    order.finalTotal != null &&
+    order.finalGrams != null &&
+    order.finalHours != null &&
+    order.finalMaterialColor != null
+  ) {
+    return {
+      total: order.finalTotal,
+      grams: order.finalGrams,
+      hours: order.finalHours,
+      materialColor: order.finalMaterialColor,
+    }
+  }
+  return null
+}
 
 // Tổng tạm tính trong cột estimate (JSON); null nếu không có hoặc hỏng.
 function estimateTotal(estimate: string | null): number | null {
@@ -48,19 +101,31 @@ async function handleStatus(
   origin: string,
   ctx: ExecutionContext,
 ): Promise<Response> {
-  const body = await readJson<{ status?: unknown; note?: unknown }>(req)
+  const body = await readJson<{ status?: unknown; note?: unknown; sendEmail?: unknown; quote?: unknown }>(req)
   if (!body || !STATUSES.includes(body.status as OrderStatus)) return json({ ok: false, error: 'Trạng thái không hợp lệ' }, 400)
   const status = body.status as OrderStatus
+  const sendEmail = body.sendEmail !== false
+  let quote: FinalQuote | undefined
+  if (body.quote !== undefined) {
+    const parsed = parseQuote(body.quote)
+    if (!parsed.ok) return json({ ok: false, error: parsed.error }, 400)
+    quote = parsed.quote
+  }
   const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, NOTE_MAX) : null
   const order = await getOrder(env.DB, code)
   if (!order) return json({ ok: false }, 404)
 
   // Ghi DB trước, gọi Apps Script sau: mail lỗi không làm mất thay đổi.
-  const event = await changeStatus(env.DB, code, status, note, new Date().toISOString())
+  const event = await changeStatus(env.DB, code, status, note, new Date().toISOString(), quote)
   let customerEmailed = false
-  if (order.customerEmail) {
+  if (sendEmail && order.customerEmail?.trim()) {
+    const effectiveQuote = quote ?? orderQuote(order)
+    const mail =
+      status === 'paid' && effectiveQuote
+        ? paymentEmail(order, effectiveQuote, note, env.PUBLIC_SITE_URL)
+        : statusEmail(order, status, note, event.createdAt, env.PUBLIC_SITE_URL)
     try {
-      customerEmailed = await callAppsScript(env, 'notifyStatus', statusEmail(order, status, note, event.createdAt, env.PUBLIC_SITE_URL))
+      customerEmailed = await callAppsScript(env, 'notifyStatus', mail)
     } catch {
       customerEmailed = false
     }
@@ -70,11 +135,68 @@ async function handleStatus(
   // Ghi lịch sử sau mail cho khách (để biết customerEmailed); mail cho chủ gửi nền, không ảnh hưởng phản hồi.
   await recordAudit(
     env,
-    { actor, action: 'order.status', target: code, detail: { from: order.status, to: status, note, customerEmailed } },
+    {
+      actor,
+      action: 'order.status',
+      target: code,
+      detail: { from: order.status, to: status, note, sendEmail, customerEmailed, ...(quote ? { quote } : {}) },
+    },
     origin,
     ctx,
   )
-  return json({ ok: true, event })
+  return json({ ok: true, event, ...(quote ? { quote: quoteResponse(quote) } : {}) })
+}
+
+// Cập nhật 4 thông số chốt thực tế của đơn (không đổi trạng thái, không tạo order_events).
+async function handleQuote(
+  req: Request,
+  env: Env,
+  code: string,
+  actor: string,
+  origin: string,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  const body = await readJson<Record<string, unknown>>(req)
+  const parsed = parseQuote(body)
+  if (!parsed.ok) return json({ ok: false, error: parsed.error }, 400)
+  const { quote } = parsed
+  const note = typeof body?.note === 'string' && body.note.trim() ? body.note.trim().slice(0, NOTE_MAX) : null
+  const sendEmail = body?.sendEmail === true
+  const order = await getOrder(env.DB, code)
+  if (!order) return json({ ok: false }, 404)
+
+  // Ghi DB trước, gửi mail sau: lỗi gửi mail không làm mất dữ liệu giá chốt.
+  await updateOrderQuote(env.DB, code, quote)
+  let customerEmailed = false
+  if (sendEmail && order.customerEmail?.trim()) {
+    try {
+      customerEmailed = await callAppsScript(env, 'notifyStatus', paymentEmail(order, quote, note, env.PUBLIC_SITE_URL))
+    } catch {
+      customerEmailed = false
+    }
+  }
+  await recordAudit(
+    env,
+    {
+      actor,
+      action: 'order.quote',
+      target: code,
+      detail: {
+        before: {
+          total: order.finalTotal ?? null,
+          grams: order.finalGrams ?? null,
+          hours: order.finalHours ?? null,
+          materialColor: order.finalMaterialColor ?? null,
+        },
+        after: quote,
+        sendEmail,
+        customerEmailed,
+      },
+    },
+    origin,
+    ctx,
+  )
+  return json({ ok: true, quote: quoteResponse(quote), emailSent: customerEmailed })
 }
 
 // Xoá đơn và ghi lịch sử (ảnh chụp đơn) trong cùng một batch, rồi báo chủ ở nền (ctx.waitUntil).
@@ -92,7 +214,7 @@ async function handleDelete(
     target: order.code,
     detail: {
       code: order.code, customerName: order.customerName, customerPhone: order.customerPhone,
-      status: order.status, total: estimateTotal(order.estimate), createdAt: order.createdAt,
+      status: order.status, total: order.finalTotal ?? estimateTotal(order.estimate), createdAt: order.createdAt,
     },
   }
   const results = await deleteOrder(env.DB, order.code, [auditInsert(env.DB, entry, at)])
@@ -120,10 +242,11 @@ export async function handleOrders(
     const r = await listOrders(env.DB, { status, q, phone: q ? normalizeVnPhone(q) : null, page })
     return json({ ok: true, ...r, page, pageSize: PAGE_SIZE })
   }
-  const m = /^\/api\/orders\/([^/]+)(\/status)?$/.exec(pathname)
+  const m = /^\/api\/orders\/([^/]+)(\/(?:status|quote))?$/.exec(pathname)
   if (!m) return null
   const code = decodeURIComponent(m[1])
-  if (m[2]) return req.method === 'POST' ? handleStatus(req, env, code, actor, url.origin, ctx) : null
+  if (m[2] === '/status') return req.method === 'POST' ? handleStatus(req, env, code, actor, url.origin, ctx) : null
+  if (m[2] === '/quote') return req.method === 'PATCH' ? handleQuote(req, env, code, actor, url.origin, ctx) : null
   if (req.method === 'GET') {
     const order = await getOrder(env.DB, code)
     if (!order) return json({ ok: false }, 404)

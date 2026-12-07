@@ -75,3 +75,16 @@ it('hiện cách nhận hàng trên phiếu in', () => {
   render(<PrintSheet order={order} files={[file({})]} items={[item({})]} />)
   expect(screen.getByText('Nhận hàng: Nhận tại cửa hàng · 26 Đinh Hòa, Phường Phú Định, TP.HCM')).toBeInTheDocument()
 })
+
+it('ưu tiên thông số chốt trên dòng BÀN IN khi đã chốt báo giá', () => {
+  const quoted = {
+    ...order,
+    finalTotal: 180_000,
+    finalGrams: 55.5,
+    finalHours: 2.25,
+    finalMaterialColor: 'PETG - Đỏ',
+  } as OrderRow
+  render(<PrintSheet order={quoted} files={[file({})]} items={[item({})]} />)
+  expect(screen.getByText(/BÀN IN · PETG - Đỏ · lớp 0,2 · 2 giờ 15 phút · 55,5g/)).toBeInTheDocument()
+  expect(screen.queryByText(/~2 giờ 15 phút/)).toBeNull()
+})

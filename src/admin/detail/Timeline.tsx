@@ -3,7 +3,7 @@ import type { OrderEvent } from '../adminApi.ts'
 import { vnShort } from '../format.ts'
 import { sectionTitle } from '../ui/styles.ts'
 
-const emailLabel = (e: OrderEvent) => (e.emailSent === 1 ? 'Email đã gửi' : e.emailSent === 0 ? 'Email lỗi' : 'Không có email')
+const emailLabel = (e: OrderEvent) => (e.emailSent === 1 ? 'Email đã gửi' : e.emailSent === 0 ? 'Email lỗi' : 'Không gửi email')
 
 /** Lịch sử trạng thái, cùng kiểu với trang tra cứu: bước mới nhất là bước hiện tại. */
 export function Timeline({ events }: { events: OrderEvent[] }) {

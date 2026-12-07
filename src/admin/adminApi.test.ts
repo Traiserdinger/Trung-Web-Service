@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { checkSession, listOrders, logout, requestCode, SESSION_EXPIRED, setStatus, verifyCode } from './adminApi.ts'
+import { checkSession, listOrders, logout, requestCode, SESSION_EXPIRED, setStatus, updateQuote, verifyCode } from './adminApi.ts'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -33,6 +33,25 @@ it('gọi cùng origin với credentials same-origin và body JSON', async () =>
   expect(f).toHaveBeenCalledWith('/api/orders/P3D-1/status', expect.objectContaining({
     method: 'POST', credentials: 'same-origin', body: JSON.stringify({ status: 'shipping', note: 'GHN 123' }),
   }))
+})
+
+it('setStatus gửi sendEmail và quote khi có opts; updateQuote gọi PATCH /quote', async () => {
+  const f = vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, event: { id: 2 }, quote: { finalTotal: 150000, finalGrams: 50, finalHours: 2, finalMaterialColor: 'PLA - Đen' } }), { status: 200 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, quote: { finalTotal: 160000, finalGrams: 55, finalHours: 2.5, finalMaterialColor: 'PETG - Đỏ' }, emailSent: true }), { status: 200 }))
+  vi.stubGlobal('fetch', f)
+
+  const quote = { total: 150_000, grams: 50, hours: 2, materialColor: 'PLA - Đen' }
+  const r1 = await setStatus('P3D-1', 'paid', 'Ghi chú', { sendEmail: true, quote })
+  expect(r1.quote?.finalTotal).toBe(150_000)
+  expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ status: 'paid', note: 'Ghi chú', sendEmail: true, quote })
+
+  const r2 = await updateQuote('P3D-1', { total: 160_000, grams: 55, hours: 2.5, materialColor: 'PETG - Đỏ', note: 'Sửa giá', sendEmail: true })
+  expect(r2.emailSent).toBe(true)
+  expect(r2.quote.finalTotal).toBe(160_000)
+  expect(f.mock.calls[1][0]).toBe('/api/orders/P3D-1/quote')
+  expect(f.mock.calls[1][1].method).toBe('PATCH')
+  expect(JSON.parse(f.mock.calls[1][1].body)).toEqual({ total: 160_000, grams: 55, hours: 2.5, materialColor: 'PETG - Đỏ', note: 'Sửa giá', sendEmail: true })
 })
 
 it('requestCode POST /api/auth/request-code body {email}, trả message server', async () => {

@@ -4,7 +4,7 @@ export type OrderStatus = (typeof STATUSES)[number]
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   received: 'Đã nhận đơn',
-  paid: 'Đã thanh toán',
+  paid: 'Đang thanh toán',
   printing: 'Đang in 3D',
   shipping: 'Đang giao hàng',
   done: 'Hoàn tất',
@@ -24,6 +24,7 @@ export interface TrackView {
   quantity: number
   items: { name: string; quantity: number }[]
   estimateTotal: number | null
+  finalTotal: number | null
   status: OrderStatus
   events: { status: OrderStatus; note: string | null; at: string }[]
 }

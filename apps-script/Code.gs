@@ -118,7 +118,12 @@ function handleEnvelope_(props, env) {
   }
   if (env.action === 'notifyStatus') {
     if (!data.to) return { ok: false, error: 'Thiếu người nhận' };
-    MailApp.sendEmail(String(data.to), String(data.subject), String(data.text));
+    // Gửi kèm htmlBody khi Worker truyền nội dung HTML, ngược lại giữ nguyên plain text.
+    if (typeof data.html === 'string' && data.html) {
+      MailApp.sendEmail({ to: String(data.to), subject: String(data.subject), body: String(data.text), htmlBody: data.html });
+    } else {
+      MailApp.sendEmail(String(data.to), String(data.subject), String(data.text));
+    }
     return { ok: true };
   }
   return { ok: false, error: 'Hành động không hợp lệ' };

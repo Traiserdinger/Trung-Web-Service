@@ -14,6 +14,7 @@ const view = (over: Partial<TrackView> = {}): TrackView => ({
   quantity: 2,
   items: [],
   estimateTotal: 150000,
+  finalTotal: null,
   status: 'printing',
   events: [
     { status: 'received', note: null, at: '2026-11-24T03:00:00Z' },
@@ -62,7 +63,7 @@ describe('TrackPage', () => {
     const items = screen.getAllByRole('listitem')
     const byLabel = (l: string) => items.find((i) => within(i).queryByText(l))!
     expect(byLabel('Đã nhận đơn')).toHaveTextContent('✓')
-    expect(byLabel('Đã thanh toán')).toHaveTextContent('✓')
+    expect(byLabel('Đang thanh toán')).toHaveTextContent('✓')
     expect(byLabel('Hoàn tất')).toHaveTextContent('○')
     expect(byLabel('Hoàn tất')).not.toHaveAttribute('aria-current')
     expect(byLabel('Đã nhận đơn')).toHaveTextContent('24/11 10:00')
@@ -74,7 +75,7 @@ describe('TrackPage', () => {
     mockFetch({ ok: true, order: view() })
     const { container } = render(<TrackPage />)
     await submit()
-    await screen.findByText('Đã thanh toán')
+    await screen.findByText('Đang thanh toán')
     expect(container.querySelector('b')).toBeNull()
     expect(screen.getByText((_, el) => el?.textContent === '<b>x</b>\ny' && el.children.length === 0)).toBeInTheDocument()
     expect(screen.queryByText('cũ')).toBeNull()
@@ -138,5 +139,24 @@ describe('TrackPage', () => {
     await submit()
     expect(await screen.findByText('a.stl ×2')).toBeInTheDocument()
     expect(screen.getByText('b.stl ×1')).toBeInTheDocument()
+  })
+
+  it('hiển thị thành tiền và ẩn tạm tính khi đã chốt giá (finalTotal !== null)', async () => {
+    mockFetch({ ok: true, order: view({ estimateTotal: 120000, finalTotal: 145000 }) })
+    render(<TrackPage />)
+    await submit()
+    expect(await screen.findByText(/thành tiền/)).toBeInTheDocument()
+    expect(screen.getByText('145.000đ')).toBeInTheDocument()
+    expect(screen.queryByText(/tạm tính/)).not.toBeInTheDocument()
+    expect(screen.queryByText('120.000đ')).not.toBeInTheDocument()
+  })
+
+  it('vẫn hiển thị tạm tính khi chưa chốt giá (finalTotal === null)', async () => {
+    mockFetch({ ok: true, order: view({ estimateTotal: 120000, finalTotal: null }) })
+    render(<TrackPage />)
+    await submit()
+    expect(await screen.findByText(/tạm tính/)).toBeInTheDocument()
+    expect(screen.getByText('120.000đ')).toBeInTheDocument()
+    expect(screen.queryByText(/thành tiền/)).not.toBeInTheDocument()
   })
 })

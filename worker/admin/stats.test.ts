@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { insertOrder, type OrderRow } from '../shared/orderRepo.ts'
+import { changeStatus, getOrder, insertOrder, updateOrderQuote, type OrderRow } from '../shared/orderRepo.ts'
 import { fakeCtx, makeEnv } from '../test/env.ts'
 import { makeSessionCookie } from './auth.ts'
 import { createAdminHandler } from './index.ts'
@@ -82,5 +82,45 @@ describe('GET /api/stats', () => {
     const many = (await getStats(e)).body
     expect(many.attention).toHaveLength(8)
     expect(many.attention.slice(0, 2).map((o: { code: string }) => o.code)).toEqual([pendB.code, pendA.code])
+  })
+
+  it('estimate30Days ưu tiên final_total thay vì estimate.total, tính cả đơn tư vấn và bỏ đơn huỷ', async () => {
+    const e = env()
+    const o1 = row({ status: 'paid', estimate: JSON.stringify({ total: 100_000 }), createdAt: ago(2) })
+    const o2 = row({ status: 'paid', orderType: 'consult', estimate: null, createdAt: ago(3) })
+    const o3 = row({ status: 'cancelled', estimate: JSON.stringify({ total: 50_000 }), createdAt: ago(4) })
+    await insertOrder(e.DB, o1)
+    await insertOrder(e.DB, o2)
+    await insertOrder(e.DB, o3)
+    await updateOrderQuote(e.DB, o1.code, { total: 145_000, grams: 62.5, hours: 3.2, materialColor: 'PETG Đen' })
+    await updateOrderQuote(e.DB, o2.code, { total: 200_000, grams: 90, hours: 4.5, materialColor: 'PLA Trắng' })
+    await updateOrderQuote(e.DB, o3.code, { total: 500_000, grams: 200, hours: 10, materialColor: 'ABS Đỏ' })
+
+    const { body } = await getStats(e)
+    expect(body.estimate30Days).toBe(345_000)
+  })
+
+  it('changeStatus có quote lưu đồng thời status và 4 cột final_*', async () => {
+    const e = env()
+    const o = row({ status: 'received', createdAt: ago(2) })
+    await insertOrder(e.DB, o)
+    const at = ago(1)
+    const ev = await changeStatus(e.DB, o.code, 'paid', 'Đã chốt báo giá', at, {
+      total: 180_000,
+      grams: 75.5,
+      hours: 3.75,
+      materialColor: 'PETG Xám',
+    })
+    expect(ev.status).toBe('paid')
+    expect(ev.note).toBe('Đã chốt báo giá')
+    const updated = await getOrder(e.DB, o.code)
+    expect(updated).toMatchObject({
+      status: 'paid',
+      statusUpdatedAt: at,
+      finalTotal: 180_000,
+      finalGrams: 75.5,
+      finalHours: 3.75,
+      finalMaterialColor: 'PETG Xám',
+    })
   })
 })

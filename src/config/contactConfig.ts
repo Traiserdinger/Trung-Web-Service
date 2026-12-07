@@ -18,3 +18,11 @@ export const stores: { id: 'ba-to' | 'dinh-hoa'; address: string }[] = [
   { id: 'ba-to', address: '267B Ba Tơ, Phường Bình Đông, TP.HCM' },
   { id: 'dinh-hoa', address: '26 Đinh Hòa, Phường Phú Định, TP.HCM' },
 ]
+
+/** Tài khoản nhận chuyển khoản VietQR. Trung tự sửa ở đây khi đổi tài khoản. */
+export const bankConfig = {
+  bankId: 'VCB',
+  bankName: 'Vietcombank',
+  accountNo: '1023240446',
+  accountName: 'NGUYEN DUC TRUNG',
+}

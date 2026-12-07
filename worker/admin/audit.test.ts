@@ -1,8 +1,11 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { describeAudit, type AuditEntry } from '../../src/shared/audit.ts'
+import { insertOrder, type OrderRow } from '../shared/orderRepo.ts'
 import { fakeCtx, makeEnv } from '../test/env.ts'
 import { recordAudit } from './audit.ts'
+import { makeSessionCookie } from './auth.ts'
+import { createAdminHandler } from './index.ts'
 
 const ORIGIN = 'https://admin.example.com'
 const CODE = 'P3D-301126-AB12'
@@ -111,8 +114,9 @@ describe('describeAudit', () => {
   const d = (action: AuditEntry['action'], target: string, detail: Record<string, unknown>) =>
     describeAudit({ actor: 'khang@x.com', action, target, detail })
 
-  it('mô tả đủ 5 loại thao tác', () => {
+  it('mô tả đủ 6 loại thao tác', () => {
     expect(d('order.status', CODE, { from: 'received', to: 'printing' })).toBe(`đổi đơn ${CODE} sang Đang in 3D`)
+    expect(d('order.quote', CODE, {})).toBe(`cập nhật giá chốt đơn ${CODE}`)
     expect(d('order.delete', CODE, { code: CODE })).toBe(`xoá đơn ${CODE}`)
     expect(d('color.create', '5', { name: 'Xanh', hex: '#00ff00' })).toBe('thêm màu Xanh')
     expect(
@@ -127,5 +131,63 @@ describe('describeAudit', () => {
         b: { id: 4, name: 'Nâu', sortBefore: 4, sortAfter: 3 },
       }),
     ).toBe('đổi thứ tự màu Đỏ và Nâu')
+  })
+})
+
+describe('PATCH /api/orders/:code/quote — ghi lịch sử order.quote', () => {
+  const handler = createAdminHandler()
+  const baseOrder = (over: Partial<OrderRow> = {}): OrderRow => ({
+    code: CODE, createdAt: '2026-11-30T00:00:00.000Z', orderType: 'quote', consultReasons: '[]',
+    customerName: 'Nguyễn An', customerPhone: '0913014605', customerEmail: 'an@example.com',
+    customerNote: null, settings: null, dims: null, surfaceArea: null, volume: null, scale: 1,
+    estimate: null, colorId: 1, colorName: 'Đen', colorHex: '#111111', fileName: null, fileSize: null,
+    fileDelivery: null, fileStatus: null, driveUrl: null, fingerprint: null, status: 'received',
+    statusUpdatedAt: '2026-11-30T00:00:00.000Z',
+    deliveryMethod: 'staff', pickupStore: null, deliveryAddress: null, ...over,
+  })
+
+  it('admin phụ cập nhật giá chốt → ghi admin_audit action order.quote và gửi mail báo chủ', async () => {
+    const e = env()
+    await insertOrder(e.DB, baseOrder())
+    const cookie = /__Host-admin_session=[^;]*/.exec(await makeSessionCookie('sess', 'khang@x.com'))![0]
+    const ctx = fakeCtx()
+    const res = await handler.fetch(
+      new Request(`${ORIGIN}/api/orders/${CODE}/quote`, {
+        method: 'PATCH',
+        headers: { Cookie: cookie, Origin: ORIGIN, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          total: 145000,
+          grams: 42.5,
+          hours: 2.5,
+          materialColor: 'PLA - Đen',
+          sendEmail: false,
+        }),
+      }),
+      e,
+      ctx,
+    )
+    await ctx.flush()
+    expect(res.status).toBe(200)
+
+    const r = await rows(e)
+    expect(r).toHaveLength(1)
+    expect(r[0]).toMatchObject({
+      actor: 'khang@x.com',
+      action: 'order.quote',
+      target: CODE,
+      notified: 1,
+    })
+    expect(JSON.parse(r[0].detail)).toEqual({
+      before: { total: null, grams: null, hours: null, materialColor: null },
+      after: { total: 145000, grams: 42.5, hours: 2.5, materialColor: 'PLA - Đen' },
+      sendEmail: false,
+      customerEmailed: false,
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const ownerMail = sentData(fetchMock.mock.calls[0])
+    expect(ownerMail.to).toBe('trung@x.com')
+    expect(ownerMail.subject).toBe(`[In 3D Trung] khang@x.com đã cập nhật giá chốt đơn ${CODE}`)
+    expect(ownerMail.text).toContain(`${ORIGIN}/#/orders/${CODE}`)
   })
 })

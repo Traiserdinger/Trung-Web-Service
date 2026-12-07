@@ -31,7 +31,7 @@ it('dây chuyền hiện số đơn từng bước; bước có đơn được l
   const pipeline = screen.getByRole('list', { name: 'Dây chuyền đơn' })
   const steps = within(pipeline).getAllByRole('link')
   expect(steps.map((a) => a.getAttribute('aria-label'))).toEqual([
-    'Đã nhận đơn: 3 đơn', 'Đã thanh toán: 0 đơn', 'Đang in 3D: 2 đơn', 'Đang giao hàng: 0 đơn', 'Hoàn tất: 12 đơn',
+    'Đã nhận đơn: 3 đơn', 'Đang thanh toán: 0 đơn', 'Đang in 3D: 2 đơn', 'Đang giao hàng: 0 đơn', 'Hoàn tất: 12 đơn',
   ])
   expect(steps.map((a) => a.dataset.state)).toEqual(['busy', 'empty', 'busy', 'empty', 'filled'])
   expect(steps[0]).toHaveAttribute('href', '#/orders?status=received')
@@ -39,21 +39,25 @@ it('dây chuyền hiện số đơn từng bước; bước có đơn được l
 })
 
 it('hàng datasheet lấy số từ stats', () => {
-  renderWith(stats)
-  const sheet = screen.getByText('Tạm tính 30 ngày').closest('dl')!
+  renderWith({ ...stats, byStatus: { ...stats.byStatus, paid: 4 } })
+  const sheet = screen.getByText('Doanh thu 30 ngày').closest('dl')!
   expect(sheet).toHaveTextContent('1.250.000đ')
+  expect(sheet).toHaveTextContent('Giá chốt hoặc tạm tính, trừ đơn huỷ')
   expect(within(sheet).getByText('Đơn 7 ngày qua').nextSibling).toHaveTextContent('7')
   expect(within(sheet).getByText('Đơn chưa có file').nextSibling).toHaveTextContent('2')
-  expect(within(sheet).getByText('Chờ thanh toán').nextSibling).toHaveTextContent('3')
+  expect(within(sheet).getByText('Đang thanh toán').nextSibling).toHaveTextContent('4')
+  expect(sheet).toHaveTextContent('Chờ khách chuyển khoản')
 })
 
-it('danh sách Cần xử lý: link tới chi tiết, đơn chưa có file có badge', () => {
+it('danh sách Cần xử lý: link tới chi tiết, đơn chưa có file có badge, mô tả và nhãn thời gian cập nhật', () => {
   renderWith(stats)
   const section = screen.getByRole('region', { name: 'Cần xử lý' })
+  expect(within(section).getByText('Đơn chưa có file, và đơn đã nhận quá 24 giờ chưa báo giá / xử lý.')).toBeInTheDocument()
   const links = within(section).getAllByRole('link').filter((a) => a.getAttribute('href')?.startsWith('#/orders/'))
   expect(links.map((a) => a.getAttribute('href'))).toEqual(['#/orders/P3D-261124-FILE', '#/orders/P3D-261120-OLD1'])
   expect(within(links[0]).getByText('Chưa có file')).toBeInTheDocument()
   expect(within(links[1]).queryByText('Chưa có file')).toBeNull()
+  expect(within(links[1]).getByText(/^Đã nhận từ /)).toBeInTheDocument()
 })
 
 it('không còn việc tồn đọng → thông báo trống; lỗi tải → role=alert', () => {
