@@ -3,7 +3,7 @@ import { STATUS_LABEL, STATUSES, type OrderStatus } from '../../shared/orderStat
 import { formatVnd } from '../../utils/format.ts'
 import type { FinalQuoteInput, OrderRow } from '../adminApi.ts'
 import { alertCls, btnSolder, inputCls, sectionTitle } from '../ui/styles.ts'
-import { parseVndTotal, prefillQuote, validateQuote, type QuoteDraft } from './quoteForm.ts'
+import { formatHoursInput, parseVndTotal, prefillQuote, validateHours, validateQuote, type QuoteDraft } from './quoteForm.ts'
 
 /** Nhóm 4 ô nhập thông số chốt dùng chung cho StatusForm và OrderFacts. */
 export function QuoteFields({ draft, onChange }: { draft: QuoteDraft; onChange: (next: QuoteDraft) => void }) {
@@ -65,28 +65,45 @@ export function QuoteFields({ draft, onChange }: { draft: QuoteDraft; onChange: 
 interface Props {
   order: OrderRow
   /** Trả true nếu lưu được (để xoá ô ghi chú) */
-  onSubmit: (status: OrderStatus, note: string, opts: { sendEmail: boolean; quote?: FinalQuoteInput }) => Promise<boolean>
+  onSubmit: (
+    status: OrderStatus,
+    note: string,
+    opts: { sendEmail: boolean; quote?: FinalQuoteInput; hours?: number; markPaid?: boolean },
+  ) => Promise<boolean>
 }
 
 export function StatusForm({ order, onSubmit }: Props) {
   const hasEmail = Boolean(order.customerEmail?.trim())
+  const hasExistingHours = order.finalHours != null && order.finalHours > 0
   const [status, setStatus] = useState<OrderStatus>(order.status)
   const [note, setNote] = useState('')
   const [sendEmail, setSendEmail] = useState(false)
+  const [markPaid, setMarkPaid] = useState(false)
   const quoteKey = `${order.finalTotal ?? ''}|${order.finalGrams ?? ''}|${order.finalHours ?? ''}|${order.finalMaterialColor ?? ''}`
   const [prevQuoteKey, setPrevQuoteKey] = useState(quoteKey)
   const [quote, setQuote] = useState<QuoteDraft>(() => prefillQuote(order))
+  const [printHours, setPrintHours] = useState(() => formatHoursInput(order.finalHours))
+  const [hoursDirty, setHoursDirty] = useState(false)
   if (quoteKey !== prevQuoteKey) {
     setPrevQuoteKey(quoteKey)
     setQuote(prefillQuote(order))
+    setPrintHours(formatHoursInput(order.finalHours))
+    setHoursDirty(false)
   }
   const [validationError, setValidationError] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const canMarkPaid = (status === 'shipping' || status === 'done') && !order.paidAt
+
   function handleStatusChange(nextStatus: OrderStatus) {
     setStatus(nextStatus)
     setSendEmail(hasEmail && nextStatus !== order.status)
+    setMarkPaid(false)
     if (nextStatus === 'paid') setQuote(prefillQuote(order))
+    if (nextStatus === 'printing') {
+      setPrintHours(formatHoursInput(order.finalHours))
+      setHoursDirty(false)
+    }
     setValidationError('')
   }
 
@@ -102,12 +119,28 @@ export function StatusForm({ order, onSubmit }: Props) {
       }
       parsedQuote = check.value
     }
+    let parsedHours: number | undefined
+    if (status === 'printing' && (!hasExistingHours || hoursDirty)) {
+      const check = validateHours(printHours)
+      if (!check.ok) {
+        setValidationError(check.error)
+        return
+      }
+      parsedHours = check.value
+    }
     setBusy(true)
     try {
-      const opts = parsedQuote ? { sendEmail: hasEmail ? sendEmail : false, quote: parsedQuote } : { sendEmail: hasEmail ? sendEmail : false }
+      const opts: { sendEmail: boolean; quote?: FinalQuoteInput; hours?: number; markPaid?: boolean } = {
+        sendEmail: hasEmail ? sendEmail : false,
+      }
+      if (parsedQuote) opts.quote = parsedQuote
+      if (parsedHours !== undefined) opts.hours = parsedHours
+      if (canMarkPaid && markPaid) opts.markPaid = true
       if (await onSubmit(status, note.trim(), opts)) {
         setNote('')
         setSendEmail(false)
+        setMarkPaid(false)
+        setHoursDirty(false)
       }
     } finally {
       setBusy(false)
@@ -140,6 +173,41 @@ export function StatusForm({ order, onSubmit }: Props) {
           <p className="text-[14px] font-semibold">Thông số chốt báo giá</p>
           <QuoteFields draft={quote} onChange={setQuote} />
         </div>
+      )}
+      {status === 'printing' && (
+        <div className="space-y-2 rounded-[12px] bg-fog p-4 ring-1 ring-mist">
+          <label className="block">
+            <span className="text-[13px] font-semibold">Số giờ in (giờ)</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              placeholder="vd: 2,5"
+              required={!hasExistingHours}
+              value={printHours}
+              onChange={(e) => {
+                setPrintHours(e.target.value)
+                setHoursDirty(true)
+              }}
+              className={`${inputCls} tnum mt-1`}
+            />
+          </label>
+          <p className="text-[12px] text-slate">
+            {hasExistingHours
+              ? 'Đã điền theo số giờ chốt trước đó; chỉ sửa nếu thay đổi.'
+              : 'Bắt buộc nhập số giờ in để ước tính thời điểm in xong.'}
+          </p>
+        </div>
+      )}
+      {canMarkPaid && (
+        <label className="flex items-center gap-2.5 text-[14px]">
+          <input
+            type="checkbox"
+            checked={markPaid}
+            onChange={(e) => setMarkPaid(e.target.checked)}
+            className="h-4 w-4 rounded border-mist accent-solder"
+          />
+          <span>Đã thu tiền</span>
+        </label>
       )}
       <label className="block">
         <span className="text-[14px] font-semibold">Ghi chú</span>

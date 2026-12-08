@@ -3,6 +3,7 @@ import type { OrderStatus } from '../shared/orderStatus.ts'
 import {
   deleteOrder,
   getOrder,
+  setPayment,
   setStatus,
   updateQuote,
   type FinalQuoteInput,
@@ -12,6 +13,7 @@ import {
   type OrderRow,
 } from './adminApi.ts'
 import { DeleteDialog } from './DeleteDialog.tsx'
+import { PaymentBlock } from './detail/PaymentBlock.tsx'
 import { PrintSheet } from './detail/PrintSheet.tsx'
 import { OrderFacts } from './detail/OrderFacts.tsx'
 import { StatusForm } from './detail/StatusForm.tsx'
@@ -58,13 +60,30 @@ function OrderDetailBody({ code }: { code: string }) {
     }
   }, [code, fail])
 
-  async function save(status: OrderStatus, note: string, opts: { sendEmail: boolean; quote?: FinalQuoteInput }) {
+  async function save(
+    status: OrderStatus,
+    note: string,
+    opts: { sendEmail: boolean; quote?: FinalQuoteInput; hours?: number; markPaid?: boolean },
+  ) {
     setError('')
     try {
       const r = await setStatus(code, status, note || undefined, opts)
       setEvents((prev) => [...prev, r.event])
-      setOrder((o) => (o ? { ...o, status, ...(r.quote ?? {}) } : o))
+      setOrder((o) => (o ? { ...o, ...r.order, ...(r.quote ?? {}) } : o))
       setBump((b) => b + 1)
+      refreshStats?.()
+      return true
+    } catch (err) {
+      fail(err)
+      return false
+    }
+  }
+
+  async function togglePayment(paid: boolean) {
+    setError('')
+    try {
+      const r = await setPayment(code, paid)
+      setOrder((o) => (o ? { ...o, paidAt: r.paidAt } : o))
       refreshStats?.()
       return true
     } catch (err) {
@@ -144,6 +163,7 @@ function OrderDetailBody({ code }: { code: string }) {
           <div className="grid gap-12 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-14">
             <div className="space-y-12">
               {items.length > 0 && <PrintSheet order={order} files={files} items={items} />}
+              <PaymentBlock order={order} onChange={togglePayment} />
               <OrderFacts o={order} onUpdateQuote={saveQuote} />
             </div>
             <div className="order-first space-y-8 lg:order-none">

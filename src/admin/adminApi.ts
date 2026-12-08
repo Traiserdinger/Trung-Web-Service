@@ -85,6 +85,16 @@ export interface OrderRow extends Omit<OrderListItem, 'orderType'> {
   finalGrams?: number | null
   finalHours?: number | null
   finalMaterialColor?: string | null
+  printStartedAt?: string | null
+  paidAt?: string | null
+  dueDate?: string | null
+}
+
+export interface StatusSnapshot {
+  status: OrderStatus
+  printStartedAt: string | null
+  paidAt: string | null
+  finalHours: number | null
 }
 
 export interface OrderEvent {
@@ -150,11 +160,27 @@ export const setStatus = (
   code: string,
   status: OrderStatus,
   note?: string,
-  opts?: { sendEmail?: boolean; quote?: FinalQuoteInput },
+  opts?: { sendEmail?: boolean; quote?: FinalQuoteInput; hours?: number; markPaid?: boolean },
 ) =>
-  call<{ event: OrderEvent; quote?: FinalQuoteSnapshot }>(`/api/orders/${encodeURIComponent(code)}/status`, {
-    method: 'POST',
-    body: { status, note, sendEmail: opts?.sendEmail, quote: opts?.quote },
+  call<{ event: OrderEvent; order: StatusSnapshot; quote?: FinalQuoteSnapshot }>(
+    `/api/orders/${encodeURIComponent(code)}/status`,
+    {
+      method: 'POST',
+      body: {
+        status,
+        note,
+        sendEmail: opts?.sendEmail,
+        quote: opts?.quote,
+        hours: opts?.hours,
+        markPaid: opts?.markPaid,
+      },
+    },
+  )
+
+export const setPayment = (code: string, paid: boolean) =>
+  call<{ paidAt: string | null }>(`/api/orders/${encodeURIComponent(code)}/payment`, {
+    method: 'PATCH',
+    body: { paid },
   })
 
 export const updateQuote = (code: string, body: FinalQuoteInput & { note?: string; sendEmail?: boolean }) =>
