@@ -18,12 +18,17 @@ type SqlValue = null | number | bigint | string | NodeJS.ArrayBufferView
 
 const migrationFiles = () => readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql')).sort()
 
-// Chạy một migration theo tiền tố số (vd '0003'); dùng với createFakeD1({ upTo }).
-const migrators = new WeakMap<object, (prefix: string) => void>()
+// Chạy một migration theo tiền tố số (vd '0003') hoặc SQL thô; dùng với createFakeD1({ upTo }).
+const migrators = new WeakMap<object, { apply: (prefix: string) => void; exec: (sql: string) => void }>()
 export function applyMigration(d1: D1Database, prefix: string): void {
-  const fn = migrators.get(d1)
-  if (!fn) throw new Error('không phải DB giả')
-  fn(prefix)
+  const entry = migrators.get(d1)
+  if (!entry) throw new Error('không phải DB giả')
+  entry.apply(prefix)
+}
+export function execSql(d1: D1Database, sql: string): void {
+  const entry = migrators.get(d1)
+  if (!entry) throw new Error('không phải DB giả')
+  entry.exec(sql)
 }
 
 // DB D1 giả trong bộ nhớ, đã chạy mọi migrations/*.sql (hoặc đến tiền tố upTo).
@@ -89,8 +94,15 @@ export function createFakeD1(opts: { upTo?: string } = {}): D1Database {
       }
     },
   } as unknown as D1Database
-  migrators.set(d1, (prefix) => {
-    for (const f of migrationFiles()) if (f.startsWith(prefix)) db.exec(readFileSync(join(MIGRATIONS, f), 'utf8'))
+  migrators.set(d1, {
+    apply: (prefix) => {
+      const files = migrationFiles().filter((f) => f.startsWith(prefix))
+      if (files.length === 0) throw new Error(`không tìm thấy migration ${prefix}`)
+      for (const f of files) db.exec(readFileSync(join(MIGRATIONS, f), 'utf8'))
+    },
+    exec: (sql) => {
+      db.exec(sql)
+    },
   })
   return d1
 }

@@ -227,6 +227,44 @@ Cần biết:
 5. **Đổi trạng thái** đơn trong admin (ví dụ sang "Đang in 3D") và **gõ ghi chú tiếng Việt có dấu** (ví dụ `Đã in xong, đang kiểm tra bề mặt`). Email gửi tới khách phải có **tiêu đề và nội dung hiện đúng dấu tiếng Việt**. Việc này cũng xác nhận chữ ký HMAC giữa Worker và Apps Script hoạt động đúng với UTF-8 trên môi trường thật. Nếu không có email, kiểm tra `SHARED_SECRET` hai nơi giống hệt nhau và Apps Script đã deploy version mới.
 6. Tra cứu lại đơn: trạng thái mới và ghi chú hiện ra.
 
+## Triển khai đợt "Admin Dashboard Big Update" (migration 0007)
+
+Đợt này mở rộng `CHECK` trạng thái (thêm `confirmed` = Đã thanh toán, `printed` = Đã in 3D), thêm các cột `due_date`, `print_started_at`, `paid_at` cho `orders` và tạo bảng `filament_spools`. Vì `npm run deploy:admin` **không** chạy migration, làm **đúng thứ tự** dưới đây:
+
+> **Nếu đã bật tự deploy khi merge (Workers Builds, mục 5 và 6), việc merge vào `main` tự deploy cả hai Worker.** Các bước 1–3 phải làm **TRƯỚC khi merge** từ bản checkout có `migrations/0007_big_update.sql`.
+
+1. **Export backup D1 `trung-3d` (remote):**
+
+   ```powershell
+   npx wrangler d1 export DB --remote --output backup-before-0007.sql
+   ```
+
+2. **Chạy migration `0007` lên DB preview** và so số dòng `orders` / `order_events` trước và sau:
+
+   ```powershell
+   npx wrangler d1 migrations apply DB --remote --preview
+   ```
+
+3. **Chạy migration `0007` lên DB thật bằng tay, TRƯỚC khi merge vào `main`:**
+
+   ```powershell
+   npx wrangler d1 migrations apply DB --remote
+   ```
+
+4. **Merge vào `main`** để hai Worker tự deploy. Kiểm tra Worker admin đã deploy bản mới chưa; nếu chưa tự deploy, chạy tay:
+
+   ```powershell
+   npm run deploy:admin
+   ```
+
+5. **Sau khi cả hai Worker đã lên bản mới, chạy script backfill** để bù `print_started_at` cho các đơn bị chuyển sang `printing` trong khoảng hở giữa bước 3 và lúc admin mới lên (chỉ cập nhật dòng còn `NULL`, chạy lại bao nhiêu lần cũng an toàn):
+
+   ```powershell
+   npx wrangler d1 execute DB --remote --file scripts/backfill-0007.sql
+   ```
+
+6. **Kiểm tra nhanh:** mở 1 đơn cũ trên trang admin và `/tra-cuu`, đổi thử trạng thái một đơn test. Sau đó rà lại các đơn đã chuyển sang `paid` từ ngày 07/12 mà khách thực tế **chưa** trả tiền để lùi về **"Đang thanh toán"** (thao tác này tự xoá `paid_at`).
+
 ## Triển khai đợt "cách nhận hàng, phí thời gian in, admin thứ hai"
 
 Đợt này đổi cả form đặt đơn, Worker công khai và Worker admin, và chúng phụ thuộc nhau, nên **deploy cả hai Worker cùng lúc**.
@@ -267,7 +305,7 @@ Bản này đổi cả Apps Script, cơ sở dữ liệu (migration `0003`, `000
 3. **Deploy Worker admin sau cùng**: `npm run deploy:admin`, chỉ khi migration `0003` đã chạy xong. Trang admin mới đọc bảng file/món nên deploy trước migration sẽ lỗi.
 4. Khách đang mở tab cũ sẽ thấy "Trang web vừa cập nhật, vui lòng tải lại trang rồi gửi lại": bảo họ tải lại trang là được.
 
-Với các bản phát hành thông thường, không cần chạy `wrangler` lên database thật bằng tay; `npm run deploy` đã lo phần migration. **Ngoại lệ là đợt "cách nhận hàng, phí thời gian in, admin thứ hai" ở trên:** đợt đó phải chạy migration `0005` bằng tay trước khi merge, vì `npm run deploy:admin` không chạy migration.
+Với các bản phát hành thông thường, không cần chạy `wrangler` lên database thật bằng tay; `npm run deploy` đã lo phần migration. **Ngoại lệ là các đợt có migration mà Worker admin phụ thuộc ngay (như `0005`, `0007` ở trên):** phải chạy migration bằng tay trước khi merge, vì `npm run deploy:admin` không chạy migration.
 
 ## Sửa màu in
 
