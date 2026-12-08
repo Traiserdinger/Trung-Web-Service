@@ -5,8 +5,9 @@ import { callAppsScript } from '../shared/appsScript.ts'
 import type { Env } from '../shared/env.ts'
 import { json, readJson } from '../shared/http.ts'
 import {
-  changeStatus, deleteOrder, ensureOrderChildren, getOrder, listEvents, listOrderFiles, listOrderItems, listOrders,
-  PAGE_SIZE, setEventEmailSent, setOrderPaid, updateOrderQuote, type FinalQuote, type OrderRow,
+  changeStatus, deleteOrder, ensureOrderChildren, getOrder, listActiveOrders, listEvents, listOrderFiles,
+  listOrderItems, listOrders, PAGE_SIZE, setEventEmailSent, setOrderPaid, updateOrderQuote,
+  type FinalQuote, type OrderRow,
 } from '../shared/orderRepo.ts'
 import { vnTime } from '../shared/vnTime.ts'
 import type { AuditEntry } from '../../src/shared/audit.ts'
@@ -315,10 +316,17 @@ export async function handleOrders(
   const { pathname } = url
   if (pathname === '/api/orders' && req.method === 'GET') {
     const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100)
+    const phone = q ? normalizeVnPhone(q) : null
+    if (url.searchParams.get('active') === '1') {
+      const r = await listActiveOrders(env.DB, { q, phone })
+      return json({ ok: true, ...r })
+    }
     const status = url.searchParams.get('status') ?? ''
     const page = Math.max(1, Math.floor(Number(url.searchParams.get('page'))) || 1)
-    if (status && !STATUSES.includes(status as OrderStatus)) return json({ ok: false, error: 'Trạng thái không hợp lệ' }, 400)
-    const r = await listOrders(env.DB, { status, q, phone: q ? normalizeVnPhone(q) : null, page })
+    if (status && status !== 'active' && !STATUSES.includes(status as OrderStatus)) {
+      return json({ ok: false, error: 'Trạng thái không hợp lệ' }, 400)
+    }
+    const r = await listOrders(env.DB, { status, q, phone, page })
     return json({ ok: true, ...r, page, pageSize: PAGE_SIZE })
   }
   const m = /^\/api\/orders\/([^/]+)(\/(?:status|quote|payment))?$/.exec(pathname)

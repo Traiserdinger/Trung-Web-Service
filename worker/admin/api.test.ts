@@ -625,6 +625,56 @@ describe('danh sách', () => {
     const p2 = (await call(env, 'GET', '/api/orders?page=2')).body
     expect(p2?.orders).toHaveLength(1)
   })
+
+  it('GET /api/orders?active=1 và status=active: lọc đơn đang chạy, hỗ trợ q, trả trường Kanban', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row({
+      code: 'P3D-250101-ACT1', createdAt: '2025-01-01T01:00:00.000Z', status: 'received',
+      customerName: 'Lê Minh', estimate: JSON.stringify({ total: 95_000 }),
+    }))
+    await insertOrder(env.DB, row({
+      code: 'P3D-250101-ACT2', createdAt: '2025-01-01T02:00:00.000Z', status: 'printing',
+      customerName: 'Nguyễn An',
+    }))
+    await insertOrder(env.DB, row({
+      code: 'P3D-250101-DONE', createdAt: '2025-01-01T03:00:00.000Z', status: 'done',
+    }))
+    await insertOrder(env.DB, row({
+      code: 'P3D-250101-CANC', createdAt: '2025-01-01T04:00:00.000Z', status: 'cancelled',
+    }))
+    await env.DB.prepare('UPDATE orders SET due_date = ?, final_hours = ?, final_total = ? WHERE code = ?')
+      .bind('2025-01-12', 4.5, 160_000, 'P3D-250101-ACT2')
+      .run()
+
+    const active = await call(env, 'GET', '/api/orders?active=1')
+    expect(active.res.status).toBe(200)
+    expect(active.body?.ok).toBe(true)
+    expect(active.body?.truncated).toBe(false)
+    expect(active.body?.orders.map((o: { code: string }) => o.code)).toEqual(['P3D-250101-ACT2', 'P3D-250101-ACT1'])
+    expect(active.body?.orders[0]).toMatchObject({
+      code: 'P3D-250101-ACT2',
+      finalTotal: 160_000,
+      estimateTotal: null,
+      finalHours: 4.5,
+      dueDate: '2025-01-12',
+      printStartedAt: null,
+      paidAt: null,
+    })
+    expect(active.body?.orders[1]).toMatchObject({
+      code: 'P3D-250101-ACT1',
+      finalTotal: null,
+      estimateTotal: 95_000,
+    })
+    expect(active.body?.orders[0]).not.toHaveProperty('customerEmail')
+
+    const searched = await call(env, 'GET', '/api/orders?active=1&q=Minh')
+    expect(searched.body?.orders.map((o: { code: string }) => o.code)).toEqual(['P3D-250101-ACT1'])
+
+    const listActive = await call(env, 'GET', '/api/orders?status=active')
+    expect(listActive.res.status).toBe(200)
+    expect(listActive.body?.total).toBe(2)
+    expect(listActive.body?.orders.map((o: { code: string }) => o.code)).toEqual(['P3D-250101-ACT2', 'P3D-250101-ACT1'])
+  })
 })
 
 describe('chi tiết đơn nhiều file', () => {

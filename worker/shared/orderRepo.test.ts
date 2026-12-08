@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import { applyMigration, createFakeD1 } from '../test/fakeD1.ts'
 import {
-  aggregateFileStatus, changeStatus, deleteOrder, ensureOrderChildren, getOrder, insertOrder, listOrderFiles,
-  listOrderItems, setFileSaved, setOrderPaid,
+  ACTIVE_ORDERS_LIMIT, aggregateFileStatus, changeStatus, deleteOrder, ensureOrderChildren, getOrder, insertOrder,
+  listActiveOrders, listOrderFiles, listOrderItems, listOrders, setFileSaved, setOrderPaid, updateOrderQuote,
   type OrderFileRow, type OrderItemRow, type OrderRow,
 } from './orderRepo.ts'
 
@@ -449,5 +449,77 @@ describe('changeStatus mốc thời gian và setOrderPaid', () => {
 
     expect(await setOrderPaid(db, CODE, false, T4)).toEqual({ before: null, after: null })
     expect((await getOrder(db, CODE))?.paidAt).toBeNull()
+  })
+})
+
+describe('listActiveOrders và listOrders(status=active)', () => {
+  it('loại trừ done/cancelled, trả đủ finalTotal/estimateTotal/finalHours/dueDate/printStartedAt/paidAt, không lộ customerEmail', async () => {
+    const db = createFakeD1()
+    await insertOrder(db, row({
+      code: 'P3D-250101-ACT1', createdAt: '2025-01-01T01:00:00.000Z', status: 'received',
+      estimate: JSON.stringify({ total: 125_400.6 }), customerEmail: 'secret@x.com',
+    }))
+    await insertOrder(db, row({
+      code: 'P3D-250101-ACT2', createdAt: '2025-01-01T02:00:00.000Z', status: 'received',
+      estimate: 'not-json', customerName: 'Trần Bình',
+    }))
+    await insertOrder(db, row({
+      code: 'P3D-250101-DONE', createdAt: '2025-01-01T03:00:00.000Z', status: 'done',
+    }))
+    await insertOrder(db, row({
+      code: 'P3D-250101-CANC', createdAt: '2025-01-01T04:00:00.000Z', status: 'cancelled',
+    }))
+    await updateOrderQuote(db, 'P3D-250101-ACT2', {
+      total: 180_000, grams: 60, hours: 3.5, materialColor: 'PLA Đen',
+    })
+    await changeStatus(db, 'P3D-250101-ACT2', 'confirmed', null, '2025-01-01T02:10:00.000Z')
+    await changeStatus(db, 'P3D-250101-ACT2', 'printing', null, '2025-01-01T02:20:00.000Z')
+    await db.prepare('UPDATE orders SET due_date = ? WHERE code = ?').bind('2025-01-10', 'P3D-250101-ACT2').run()
+
+    const active = await listActiveOrders(db)
+    expect(active.truncated).toBe(false)
+    expect(active.orders.map((o) => o.code)).toEqual(['P3D-250101-ACT2', 'P3D-250101-ACT1'])
+    expect(active.orders[0]).toMatchObject({
+      code: 'P3D-250101-ACT2',
+      finalTotal: 180_000,
+      estimateTotal: null,
+      finalHours: 3.5,
+      dueDate: '2025-01-10',
+      printStartedAt: '2025-01-01T02:20:00.000Z',
+      paidAt: '2025-01-01T02:10:00.000Z',
+    })
+    expect(active.orders[1]).toMatchObject({
+      code: 'P3D-250101-ACT1',
+      finalTotal: null,
+      estimateTotal: 125_401,
+      finalHours: null,
+      dueDate: null,
+      printStartedAt: null,
+      paidAt: null,
+    })
+    expect(active.orders[1]).not.toHaveProperty('customerEmail')
+
+    const filtered = await listActiveOrders(db, { q: 'Trần Bình' })
+    expect(filtered.orders.map((o) => o.code)).toEqual(['P3D-250101-ACT2'])
+
+    const listAct = await listOrders(db, { status: 'active', page: 1 })
+    expect(listAct.total).toBe(2)
+    expect(listAct.orders.map((o) => o.code)).toEqual(['P3D-250101-ACT2', 'P3D-250101-ACT1'])
+  })
+
+  it('quá 200 đơn đang chạy → cắt còn 200 và truncated: true', async () => {
+    const db = createFakeD1()
+    for (let i = 0; i < ACTIVE_ORDERS_LIMIT + 2; i++) {
+      const n = String(i).padStart(4, '0')
+      await insertOrder(db, row({
+        code: `P3D-250101-${n}`,
+        createdAt: `2025-01-01T00:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}.000Z`,
+        status: 'received',
+      }))
+    }
+    const r = await listActiveOrders(db)
+    expect(r.truncated).toBe(true)
+    expect(r.orders).toHaveLength(ACTIVE_ORDERS_LIMIT)
+    expect(r.orders[0].code).toBe(`P3D-250101-${String(ACTIVE_ORDERS_LIMIT + 1).padStart(4, '0')}`)
   })
 })

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import type { OrderListItem } from '../adminApi.ts'
+import { deadlineInfo, isUnpaidActive } from '../orders/deadline.ts'
 import { orderHref } from '../route.ts'
-import { ColorDot, FileBadge, StatusPill } from './Badges.tsx'
+import { ColorDot, DeadlineBadge, FileBadge, StatusPill, UnpaidBadge } from './Badges.tsx'
 import { IconChevron } from './icons.tsx'
 
 const COLS =
@@ -22,6 +23,8 @@ export function OrderLineHead() {
 
 /** Một đơn: cả dòng là link mở chi tiết. `meta` là dòng phụ dưới mã đơn (ngày tạo hoặc lý do). */
 export function OrderLine({ o, meta }: { o: OrderListItem; meta: ReactNode }) {
+  const deadline = deadlineInfo(o.dueDate, o.status)
+  const unpaid = isUnpaidActive(o)
   return (
     <a
       href={orderHref(o.code)}
@@ -42,7 +45,9 @@ export function OrderLine({ o, meta }: { o: OrderListItem; meta: ReactNode }) {
       </span>
       <span className="col-start-2 row-start-1 flex flex-col items-end gap-1.5 md:col-start-auto md:row-start-auto md:flex-row md:flex-wrap md:items-center md:justify-start md:gap-2">
         <StatusPill status={o.status} />
+        {deadline && <DeadlineBadge info={deadline} />}
         {o.fileStatus === 'pending' && <FileBadge />}
+        {unpaid && <UnpaidBadge />}
       </span>
       <IconChevron className="hidden h-4 w-4 text-slate transition-transform group-hover:translate-x-0.5 md:block" />
     </a>

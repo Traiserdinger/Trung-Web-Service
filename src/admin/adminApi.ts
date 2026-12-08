@@ -45,6 +45,12 @@ export interface OrderListItem {
   fileStatus: string | null
   status: OrderStatus
   statusUpdatedAt: string
+  finalTotal?: number | null
+  estimateTotal?: number | null
+  finalHours?: number | null
+  dueDate?: string | null
+  printStartedAt?: string | null
+  paidAt?: string | null
 }
 
 export interface FinalQuoteInput {
@@ -151,6 +157,12 @@ export async function listOrders(f: { status: string; q: string; page: number })
   if (f.q) p.set('q', f.q)
   p.set('page', String(f.page))
   return call<OrdersPage>(`/api/orders?${p}`)
+}
+
+export async function listActiveOrders(q = ''): Promise<{ orders: OrderListItem[]; truncated: boolean }> {
+  const p = new URLSearchParams({ active: '1' })
+  if (q) p.set('q', q)
+  return call<{ orders: OrderListItem[]; truncated: boolean }>(`/api/orders?${p}`)
 }
 
 export const getOrder = (code: string) =>

@@ -294,12 +294,40 @@ export interface OrderListItem {
   fileStatus: string | null
   status: string
   statusUpdatedAt: string
+  finalTotal: number | null
+  estimateTotal: number | null
+  finalHours: number | null
+  dueDate: string | null
+  printStartedAt: string | null
+  paidAt: string | null
 }
 
 export const PAGE_SIZE = 30
+export const ACTIVE_ORDERS_LIMIT = 200
+
+const LIST_COLS = `code, created_at AS createdAt, order_type AS orderType, customer_name AS customerName,
+  customer_phone AS customerPhone, color_name AS colorName, color_hex AS colorHex,
+  file_status AS fileStatus, status, status_updated_at AS statusUpdatedAt,
+  final_total AS finalTotal,
+  CASE WHEN json_valid(estimate) AND json_type(estimate, '$.total') IN ('integer', 'real')
+    THEN CAST(ROUND(json_extract(estimate, '$.total')) AS INTEGER) ELSE NULL END AS estimateTotal,
+  final_hours AS finalHours, due_date AS dueDate,
+  print_started_at AS printStartedAt, paid_at AS paidAt`
 
 // Thoát ký tự đại diện của LIKE (dùng với ESCAPE '\').
 const likeOf = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+
+function appendSearchFilter(q: string | undefined, phone: string | null | undefined, where: string[], args: unknown[]) {
+  if (!q) return
+  const like = likeOf(q)
+  const terms = ['code', 'customer_phone', 'customer_name'].map((c) => `${c} LIKE ? ESCAPE '\\'`)
+  args.push(like, like, like)
+  if (phone) {
+    terms.push('customer_phone = ?')
+    args.push(phone)
+  }
+  where.push(`(${terms.join(' OR ')})`)
+}
 
 export async function listOrders(
   db: D1Database,
@@ -307,33 +335,46 @@ export async function listOrders(
 ): Promise<{ orders: OrderListItem[]; total: number }> {
   const where: string[] = []
   const args: unknown[] = []
-  if (f.status) {
+  if (f.status === 'active') {
+    where.push("status NOT IN ('done', 'cancelled')")
+  } else if (f.status) {
     where.push('status = ?')
     args.push(f.status)
   }
-  if (f.q) {
-    const like = likeOf(f.q)
-    const terms = ['code', 'customer_phone', 'customer_name'].map((c) => `${c} LIKE ? ESCAPE '\\'`)
-    args.push(like, like, like)
-    if (f.phone) {
-      terms.push('customer_phone = ?')
-      args.push(f.phone)
-    }
-    where.push(`(${terms.join(' OR ')})`)
-  }
+  appendSearchFilter(f.q, f.phone, where, args)
   const sql = where.length ? ` WHERE ${where.join(' AND ')}` : ''
   const bindArgs = args
   const total = await db.prepare(`SELECT COUNT(*) AS n FROM orders${sql}`).bind(...bindArgs).first<{ n: number }>()
   const { results } = await db
     .prepare(
-      `SELECT code, created_at AS createdAt, order_type AS orderType, customer_name AS customerName,
-        customer_phone AS customerPhone, color_name AS colorName, color_hex AS colorHex,
-        file_status AS fileStatus, status, status_updated_at AS statusUpdatedAt
+      `SELECT ${LIST_COLS}
        FROM orders${sql} ORDER BY created_at DESC, code DESC LIMIT ${PAGE_SIZE} OFFSET ${(f.page - 1) * PAGE_SIZE}`,
     )
     .bind(...bindArgs)
     .all<OrderListItem>()
   return { orders: results, total: total?.n ?? 0 }
+}
+
+// Danh sách đơn đang chạy (chưa hoàn tất / chưa huỷ) cho Kanban, tối đa ACTIVE_ORDERS_LIMIT đơn.
+export async function listActiveOrders(
+  db: D1Database,
+  f: { q?: string; phone?: string | null } = {},
+): Promise<{ orders: OrderListItem[]; truncated: boolean }> {
+  const where: string[] = ["status NOT IN ('done', 'cancelled')"]
+  const args: unknown[] = []
+  appendSearchFilter(f.q, f.phone, where, args)
+  const { results } = await db
+    .prepare(
+      `SELECT ${LIST_COLS}
+       FROM orders WHERE ${where.join(' AND ')}
+       ORDER BY created_at DESC, code DESC LIMIT ${ACTIVE_ORDERS_LIMIT + 1}`,
+    )
+    .bind(...args)
+    .all<OrderListItem>()
+  if (results.length > ACTIVE_ORDERS_LIMIT) {
+    return { orders: results.slice(0, ACTIVE_ORDERS_LIMIT), truncated: true }
+  }
+  return { orders: results, truncated: false }
 }
 
 // Đổi trạng thái và ghi event trong một batch; áp quy tắc print_started_at / paid_at
@@ -504,10 +545,6 @@ export interface OrderStats {
   attention: OrderListItem[]
   unpaidDone: OrderListItem[]
 }
-
-const LIST_COLS = `code, created_at AS createdAt, order_type AS orderType, customer_name AS customerName,
-  customer_phone AS customerPhone, color_name AS colorName, color_hex AS colorHex,
-  file_status AS fileStatus, status, status_updated_at AS statusUpdatedAt`
 
 const ATTENTION_MAX = 8
 const DAY = 86_400_000

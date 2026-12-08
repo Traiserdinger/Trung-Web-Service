@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import * as api from './adminApi.ts'
 import { AdminApp } from './AdminApp.tsx'
 
-vi.mock('./adminApi.ts', async (orig) => ({ ...(await orig<typeof api>()), checkSession: vi.fn(), logout: vi.fn(), requestCode: vi.fn(), verifyCode: vi.fn(), listOrders: vi.fn(), getOrder: vi.fn(), listColors: vi.fn(), getStats: vi.fn(), listAudit: vi.fn() }))
+vi.mock('./adminApi.ts', async (orig) => ({ ...(await orig<typeof api>()), checkSession: vi.fn(), logout: vi.fn(), requestCode: vi.fn(), verifyCode: vi.fn(), listOrders: vi.fn(), listActiveOrders: vi.fn(), getOrder: vi.fn(), listColors: vi.fn(), getStats: vi.fn(), listAudit: vi.fn() }))
 
 const emptyList = { orders: [], total: 0, page: 1, pageSize: 30 }
 const stats: api.Stats = {
@@ -34,13 +34,17 @@ it('không có hash → mặc định là Tổng quan, menu đánh dấu đúng 
   expect(api.listOrders).not.toHaveBeenCalled()
 })
 
-it('#/orders → danh sách đơn, tab có số đếm từ stats', async () => {
+it('#/orders → mặc định Kanban, chuyển sang Danh sách có tab đếm từ stats', async () => {
   window.location.hash = '#/orders'
   vi.mocked(api.checkSession).mockResolvedValue({ owner: true })
+  vi.mocked(api.listActiveOrders).mockResolvedValue({ orders: [], truncated: false })
   vi.mocked(api.listOrders).mockResolvedValue(emptyList)
   render(<AdminApp />)
+  expect(await screen.findByRole('region', { name: 'Đã nhận đơn' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Danh sách' }))
   expect(await screen.findByText('Không có đơn nào.')).toBeInTheDocument()
   expect(await screen.findByRole('button', { name: /^Tất cả\W+19$/ })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('button', { name: /^Đang chạy\W+6$/ })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /^Đã huỷ\W+1$/ })).toBeInTheDocument()
 })
 
