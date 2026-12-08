@@ -277,4 +277,45 @@ describe('Quote3DCalculator', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Chỉ nhận file .stl hoặc .3mf. Với file STEP, hãy gửi qua Zalo.')
     expect(h.parse).not.toHaveBeenCalled()
   })
+
+  it('applies fetched calibration factors to displayed estimate & price and sends rawGrams/rawTimeSec', async () => {
+    h.parse.mockResolvedValue(parsed(80))
+    h.submit.mockImplementation(async (p: OrderMeta) => ({
+      orderCode: p.orderCode,
+      trackUrl: '',
+      preview: false,
+      files: [{ fileNo: 1, uploaded: true }],
+    }))
+
+    // First render with default calibration (no factors) to capture uncalibrated baseline
+    const loadEmpty = vi.fn().mockResolvedValue({})
+    const { container: c1, unmount } = render(<Quote3DCalculator loadCalibration={loadEmpty} />)
+    pick(c1, stl('big.stl'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Gửi yêu cầu in' }))
+    await fillAndSend()
+    await waitFor(() => expect(h.submit).toHaveBeenCalledTimes(1))
+    const baseMeta = h.submit.mock.calls[0][0] as OrderMeta
+    unmount()
+
+    // Second render with calibration factors for default material (PETG)
+    const loadCalibrated = vi.fn().mockResolvedValue({ PETG: { grams: 1.5, hours: 1.4 } })
+    const { container: c2 } = render(<Quote3DCalculator loadCalibration={loadCalibrated} />)
+    pick(c2, stl('big.stl'))
+    await screen.findByRole('button', { name: 'Gửi yêu cầu in' })
+
+    const expectedGrams = baseMeta.estimate!.grams * 1.5
+    const fmtGrams = expectedGrams.toLocaleString('vi-VN', { maximumFractionDigits: 1 })
+    expect(await screen.findByText(`≈ ${fmtGrams} g`)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu in' }))
+    await fillAndSend()
+    await waitFor(() => expect(h.submit).toHaveBeenCalledTimes(2))
+
+    const calMeta = h.submit.mock.calls[1][0] as OrderMeta
+    expect(calMeta.estimate?.rawGrams).toBeCloseTo(baseMeta.estimate!.grams, 6)
+    expect(calMeta.estimate?.rawTimeSec).toBeCloseTo(baseMeta.estimate!.timeSec, 6)
+    expect(calMeta.estimate?.grams).toBeCloseTo(baseMeta.estimate!.grams * 1.5, 6)
+    expect(calMeta.estimate?.timeSec).toBeCloseTo(baseMeta.estimate!.timeSec * 1.4, 6)
+    expect(calMeta.estimate?.total).toBeGreaterThan(baseMeta.estimate!.total)
+  })
 })

@@ -1,4 +1,5 @@
 import { materials, printerConfig } from '../config/pricingConfig'
+import { applyCalibration, type CalibrationFactor } from '../shared/calibration'
 import { exceedsBed, type Dims, type MeshStats } from './meshAnalysis'
 import { priceQuote, type PriceQuote } from './pricing'
 import { estimatePrint, type PrintEstimate, type PrintSettings } from './slicerEstimator'
@@ -9,6 +10,7 @@ export interface QuoteState {
   orderType: OrderType
   consultReasons: string[]
   estimate: PrintEstimate | null
+  rawEstimate?: PrintEstimate | null
   price: PriceQuote | null
 }
 
@@ -18,7 +20,12 @@ export function formatOversize(d: Dims): string {
   return `${up(d.length)} × ${up(d.width)} × ${up(d.height)} mm`
 }
 
-export function computeQuoteState(stats: MeshStats, s: PrintSettings, platesOverride?: number): QuoteState {
+export function computeQuoteState(
+  stats: MeshStats,
+  s: PrintSettings,
+  platesOverride?: number,
+  calibration?: CalibrationFactor,
+): QuoteState {
   const reasons: string[] = []
   const m = materials[s.material]
   // Nhựa chỉ nhận tư vấn, hoặc chưa đặt giá trong config → không tự báo giá
@@ -26,6 +33,13 @@ export function computeQuoteState(stats: MeshStats, s: PrintSettings, platesOver
   if (exceedsBed(stats.dims, printerConfig.bed).exceeds) reasons.push(`Vượt khổ: ${formatOversize(stats.dims)}`)
   if (reasons.length > 0) return { orderType: 'consult', consultReasons: reasons, estimate: null, price: null }
 
-  const estimate = estimatePrint(stats, s, undefined, undefined, platesOverride)
-  return { orderType: 'quote', consultReasons: [], estimate, price: priceQuote(estimate, materials[s.material], s.layerHeight) }
+  const rawEstimate = estimatePrint(stats, s, undefined, undefined, platesOverride)
+  const estimate = calibration ? applyCalibration(rawEstimate, calibration) : rawEstimate
+  return {
+    orderType: 'quote',
+    consultReasons: [],
+    estimate,
+    rawEstimate,
+    price: priceQuote(estimate, materials[s.material], s.layerHeight),
+  }
 }

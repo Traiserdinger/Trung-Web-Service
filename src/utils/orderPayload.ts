@@ -111,6 +111,8 @@ export interface OrderMeta {
   estimate: {
     grams: number
     timeSec: number
+    rawGrams?: number
+    rawTimeSec?: number
     total: number
     rangeLow: number
     rangeHigh: number
@@ -141,6 +143,9 @@ export function buildOrderMeta(a: {
       ? {
           grams: quote.estimate.grams,
           timeSec: quote.estimate.timeSec,
+          ...(quote.rawEstimate
+            ? { rawGrams: quote.rawEstimate.grams, rawTimeSec: quote.rawEstimate.timeSec }
+            : {}),
           total: quote.price.total,
           rangeLow: quote.price.rangeLow,
           rangeHigh: quote.price.rangeHigh,

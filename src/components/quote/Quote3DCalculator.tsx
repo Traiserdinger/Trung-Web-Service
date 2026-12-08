@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { printerConfig, uiOptions } from '../../config/pricingConfig'
 import { DEFAULT_COLORS, type ColorOption } from '../../config/colorConfig'
+import { fetchCalibration } from '../../lib/calibration'
 import { fetchColors } from '../../lib/colors'
 import { useTheme } from '../../lib/theme'
+import { resolveCalibrationFactor, type CalibrationFactors } from '../../shared/calibration'
 import { formatDims } from '../../utils/format'
 import { generateOrderCode } from '../../utils/orderCode'
 import { exceedsBed, isSuspectedInches } from '../../utils/meshAnalysis'
@@ -26,7 +28,13 @@ function Notice({ tone, children }: { tone: 'alert' | 'caution'; children: React
 const chipCls =
   'rounded-full bg-paper/90 px-3 py-1.5 text-[13px] font-semibold text-ink ring-1 ring-mist backdrop-blur transition-colors hover:ring-ink disabled:opacity-60'
 
-export function Quote3DCalculator({ loadColors = fetchColors }: { loadColors?: () => Promise<ColorOption[]> }) {
+export function Quote3DCalculator({
+  loadColors = fetchColors,
+  loadCalibration = fetchCalibration,
+}: {
+  loadColors?: () => Promise<ColorOption[]>
+  loadCalibration?: () => Promise<CalibrationFactors>
+}) {
   const viewerRef = useRef<StlViewerHandle>(null)
   const dropRef = useRef<DropZoneHandle>(null)
   const plate = usePlateItems()
@@ -45,10 +53,12 @@ export function Quote3DCalculator({ loadColors = fetchColors }: { loadColors?: (
   const [picking, setPicking] = useState(false)
   const [colors, setColors] = useState<ColorOption[]>(DEFAULT_COLORS)
   const [colorId, setColorId] = useState(DEFAULT_COLORS[0].id)
+  const [calibration, setCalibration] = useState<CalibrationFactors>({})
   const [actionError, setActionError] = useState<string | null>(null)
   /** "Đổi file" (một món): lần chọn file kế tiếp thay hết món hiện có thay vì thêm */
   const replaceNext = useRef(false)
   const loadColorsRef = useRef(loadColors)
+  const loadCalibrationRef = useRef(loadCalibration)
   useEffect(() => {
     let alive = true
     loadColorsRef
@@ -59,6 +69,13 @@ export function Quote3DCalculator({ loadColors = fetchColors }: { loadColors?: (
         setColorId((id) => (list.some((c) => c.id === id) ? id : list[0].id))
       })
       .catch(() => {}) // giữ màu mặc định
+    loadCalibrationRef
+      .current()
+      .then((factors) => {
+        if (!alive) return
+        setCalibration(factors)
+      })
+      .catch(() => {}) // giữ hệ số mặc định 1.00
     return () => {
       alive = false
     }
@@ -142,6 +159,10 @@ export function Quote3DCalculator({ loadColors = fetchColors }: { loadColors?: (
   }
 
   const totalSourceBytes = files.reduce((n, f) => n + f.file.size, 0)
+  const calibrationFactor = useMemo(
+    () => resolveCalibrationFactor(calibration, shared.material).factor,
+    [calibration, shared.material],
+  )
   const quote = useMemo(
     () =>
       items.length === 0
@@ -151,8 +172,9 @@ export function Quote3DCalculator({ loadColors = fetchColors }: { loadColors?: (
             shared,
             arrangement,
             totalSourceBytes,
+            calibration: calibrationFactor,
           }),
-    [items, shared, arrangement, totalSourceBytes],
+    [items, shared, arrangement, totalSourceBytes, calibrationFactor],
   )
   const pending = many && arrangement === null && quote?.orderType === 'quote'
 

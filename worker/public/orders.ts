@@ -252,7 +252,13 @@ export async function handleCreateOrder(req: Request, env: Env, ctx: ExecutionCo
   const estimate =
     isObj(e) && isNum(e.total)
       ? {
-          grams: e.grams, timeSec: e.timeSec, total: e.total, rangeLow: e.rangeLow, rangeHigh: e.rangeHigh,
+          grams: e.grams,
+          timeSec: e.timeSec,
+          ...(isNum(e.rawGrams) && e.rawGrams > 0 ? { rawGrams: e.rawGrams } : {}),
+          ...(isNum(e.rawTimeSec) && e.rawTimeSec > 0 ? { rawTimeSec: e.rawTimeSec } : {}),
+          total: e.total,
+          rangeLow: e.rangeLow,
+          rangeHigh: e.rangeHigh,
           separateTotal: isNum(e.separateTotal) ? e.separateTotal : null,
         }
       : null

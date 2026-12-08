@@ -1,4 +1,5 @@
 import { materials, multiPlate, printerConfig } from '../config/pricingConfig'
+import { applyCalibration, type CalibrationFactor } from '../shared/calibration'
 import { exceedsBed, type MeshStats } from './meshAnalysis'
 import type { ArrangeResult } from './plateArrange'
 import { priceCombined } from './pricing'
@@ -24,13 +25,14 @@ export function computePlateState(a: {
   shared: SharedSettings
   arrangement: ArrangeResult | null
   totalSourceBytes: number
+  calibration?: CalibrationFactor
 }): PlateQuote {
-  const { items, shared, arrangement, totalSourceBytes } = a
+  const { items, shared, arrangement, totalSourceBytes, calibration } = a
   const fitsOnePlate = arrangement?.fits === true
 
   if (items.length === 1) {
     const it = items[0]
-    const q = computeQuoteState(it.stats, { ...shared, ...it.settings }, fitsOnePlate ? 1 : undefined)
+    const q = computeQuoteState(it.stats, { ...shared, ...it.settings }, fitsOnePlate ? 1 : undefined, calibration)
     return { ...q, separateTotal: null, savings: null, fitsOnePlate }
   }
 
@@ -54,12 +56,13 @@ export function computePlateState(a: {
     return { orderType: 'quote', consultReasons: [], estimate: null, price: null, ...none }
   }
 
-  const estimate = estimatePlate(items, shared)
+  const rawEstimate = estimatePlate(items, shared)
+  const estimate = calibration ? applyCalibration(rawEstimate, calibration) : rawEstimate
   const price = priceCombined(estimate, m, items.length, shared.layerHeight)
 
   let separateTotal: number | null = 0
   for (const it of items) {
-    const solo = computeQuoteState(it.stats, { ...shared, ...it.settings }).price
+    const solo = computeQuoteState(it.stats, { ...shared, ...it.settings }, undefined, calibration).price
     if (!solo) {
       separateTotal = null
       break
@@ -71,6 +74,7 @@ export function computePlateState(a: {
     orderType: 'quote',
     consultReasons: [],
     estimate,
+    rawEstimate,
     price,
     separateTotal,
     savings: diff > 0 ? diff : null,

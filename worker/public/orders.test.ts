@@ -519,4 +519,33 @@ describe('POST /api/orders', () => {
     const bad = meta({ orderCode: 'P3D-250101-BBBB', customer: { name: 'An', phone: '0913014605', email: '', note: 'x'.repeat(300_000), delivery: 'staff', pickupStore: null, address: '12 Lê Lợi' } })
     expect((await post(env, bad)).body.error).toBe('Dữ liệu đơn không hợp lệ')
   })
+
+  it('lưu giữ rawGrams và rawTimeSec trong orders.estimate khi có gửi lên', async () => {
+    const env = makeEnv(full)
+    const m = meta({
+      estimate: {
+        grams: 12,
+        timeSec: 780,
+        rawGrams: 10,
+        rawTimeSec: 600,
+        total: 100000,
+        rangeLow: 90000,
+        rangeHigh: 110000,
+        separateTotal: null,
+      },
+    })
+    const { body } = await post(env, m)
+    expect(body.ok).toBe(true)
+    const o = await getOrder(env.DB, 'P3D-250101-ABCD')
+    expect(JSON.parse(o!.estimate!)).toEqual({
+      grams: 12,
+      timeSec: 780,
+      rawGrams: 10,
+      rawTimeSec: 600,
+      total: 100000,
+      rangeLow: 90000,
+      rangeHigh: 110000,
+      separateTotal: null,
+    })
+  })
 })
