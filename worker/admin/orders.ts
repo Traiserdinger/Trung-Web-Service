@@ -116,7 +116,7 @@ async function handleStatus(
   if (!order) return json({ ok: false }, 404)
 
   // Ghi DB trước, gọi Apps Script sau: mail lỗi không làm mất thay đổi.
-  const event = await changeStatus(env.DB, code, status, note, new Date().toISOString(), quote)
+  const { event } = await changeStatus(env.DB, code, status, note, new Date().toISOString(), quote)
   let customerEmailed = false
   if (sendEmail && order.customerEmail?.trim()) {
     const effectiveQuote = quote ?? orderQuote(order)

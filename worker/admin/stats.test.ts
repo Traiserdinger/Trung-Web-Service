@@ -107,7 +107,7 @@ describe('GET /api/stats', () => {
     const o = row({ status: 'received', createdAt: ago(2) })
     await insertOrder(e.DB, o)
     const at = ago(1)
-    const ev = await changeStatus(e.DB, o.code, 'paid', 'Đã chốt báo giá', at, {
+    const { event: ev } = await changeStatus(e.DB, o.code, 'paid', 'Đã chốt báo giá', at, {
       total: 180_000,
       grams: 75.5,
       hours: 3.75,
