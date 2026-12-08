@@ -2,6 +2,7 @@ import type { Env } from '../shared/env.ts'
 import { json } from '../shared/http.ts'
 import { adminEmails, handleAuth, ownerEmail, sessionSecret, verifySession } from './auth.ts'
 import { handleAudit } from './audit.ts'
+import { handleCalendar } from './calendar.ts'
 import { handleColors } from './colors.ts'
 import { handleOrders } from './orders.ts'
 import { handleStats } from './stats.ts'
@@ -32,6 +33,7 @@ export function createAdminHandler() {
 
       return (
         (await handleOrders(req, env, url, actor, ctx)) ??
+        (await handleCalendar(req, env, url)) ??
         (await handleStats(req, env, url)) ??
         (await handleColors(req, env, url, actor, ctx)) ??
         (await handleAudit(req, env, url, actor)) ??

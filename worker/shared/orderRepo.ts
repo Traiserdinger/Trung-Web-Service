@@ -457,6 +457,106 @@ export async function updateOrderQuote(db: D1Database, code: string, quote: Fina
     .run()
 }
 
+// Cập nhật ngày khách cần (due_date); trả null nếu không có đơn.
+export async function updateOrderDueDate(
+  db: D1Database,
+  code: string,
+  dueDate: string | null,
+): Promise<{ before: string | null; after: string | null } | null> {
+  const cur = await db
+    .prepare('SELECT due_date AS dueDate FROM orders WHERE code = ?')
+    .bind(code)
+    .first<{ dueDate: string | null }>()
+  if (!cur) return null
+  const updated = await db
+    .prepare('UPDATE orders SET due_date = ?1 WHERE code = ?2 RETURNING due_date AS dueDate')
+    .bind(dueDate, code)
+    .first<{ dueDate: string | null }>()
+  if (!updated) return null
+  return { before: cur.dueDate, after: updated.dueDate }
+}
+
+export interface CalendarOrderItem {
+  code: string
+  customerName: string
+  colorName: string | null
+  colorHex: string | null
+  status: string
+  finalHours: number | null
+  dueDate: string | null
+  printStartedAt: string | null
+  paidAt: string | null
+}
+
+export interface CalendarDay {
+  printHours: number
+  printing: CalendarOrderItem[]
+  due: CalendarOrderItem[]
+}
+
+export interface CalendarMonth {
+  month: string
+  days: Record<string, CalendarDay>
+}
+
+const CALENDAR_COLS = `code, customer_name AS customerName, color_name AS colorName, color_hex AS colorHex,
+  status, final_hours AS finalHours, due_date AS dueDate,
+  print_started_at AS printStartedAt, paid_at AS paidAt`
+
+// Dữ liệu lịch in theo tháng (YYYY-MM) theo giờ VN (+7h, không DST).
+export async function getCalendarMonth(db: D1Database, month: string): Promise<CalendarMonth> {
+  const [printingRes, dueRes] = await Promise.all([
+    db
+      .prepare(
+        `SELECT ${CALENDAR_COLS}, date(print_started_at, '+7 hours') AS vnDate
+         FROM orders
+         WHERE print_started_at IS NOT NULL
+           AND status != 'cancelled'
+           AND substr(date(print_started_at, '+7 hours'), 1, 7) = ?
+         ORDER BY print_started_at ASC, code ASC`,
+      )
+      .bind(month)
+      .all<CalendarOrderItem & { vnDate: string }>(),
+    db
+      .prepare(
+        `SELECT ${CALENDAR_COLS}
+         FROM orders
+         WHERE due_date IS NOT NULL
+           AND status != 'cancelled'
+           AND substr(due_date, 1, 7) = ?
+         ORDER BY due_date ASC, created_at ASC, code ASC`,
+      )
+      .bind(month)
+      .all<CalendarOrderItem>(),
+  ])
+
+  const days: Record<string, CalendarDay> = {}
+  const ensureDay = (ymd: string): CalendarDay => {
+    let d = days[ymd]
+    if (!d) {
+      d = { printHours: 0, printing: [], due: [] }
+      days[ymd] = d
+    }
+    return d
+  }
+
+  for (const row of printingRes.results) {
+    const { vnDate, ...item } = row
+    const d = ensureDay(vnDate)
+    d.printing.push(item)
+    d.printHours += item.finalHours ?? 0
+  }
+  for (const d of Object.values(days)) {
+    d.printHours = Math.round(d.printHours * 100) / 100
+  }
+  for (const item of dueRes.results) {
+    if (!item.dueDate) continue
+    ensureDay(item.dueDate).due.push(item)
+  }
+
+  return { month, days }
+}
+
 export async function setEventEmailSent(db: D1Database, eventId: number, sent: boolean): Promise<void> {
   await db.prepare('UPDATE order_events SET email_sent = ? WHERE id = ?').bind(sent ? 1 : 0, eventId).run()
 }

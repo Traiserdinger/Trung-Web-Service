@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { checkSession, logout } from './adminApi.ts'
+import { CalendarPage } from './CalendarPage.tsx'
 import { ColorsPage } from './ColorsPage.tsx'
 import { HistoryPage } from './HistoryPage.tsx'
 import { LoginPage } from './LoginPage.tsx'
@@ -47,6 +48,9 @@ export function AdminApp() {
   if (route.path === '/colors') {
     section = 'colors'
     page = <ColorsPage />
+  } else if (route.path === '/calendar') {
+    section = 'calendar'
+    page = <CalendarPage />
   } else if (owner && route.path === '/history') {
     section = 'history'
     page = <HistoryPage />

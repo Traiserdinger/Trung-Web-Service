@@ -4,6 +4,7 @@ import {
   deleteOrder,
   getOrder,
   setPayment,
+  setSchedule,
   setStatus,
   updateQuote,
   type FinalQuoteInput,
@@ -108,6 +109,19 @@ function OrderDetailBody({ code }: { code: string }) {
     }
   }
 
+  async function saveSchedule(dueDate: string | null) {
+    setError('')
+    try {
+      const r = await setSchedule(code, dueDate)
+      setOrder((o) => (o ? { ...o, dueDate: r.dueDate } : o))
+      refreshStats?.()
+      return true
+    } catch (err) {
+      fail(err)
+      return false
+    }
+  }
+
   async function remove() {
     try {
       await deleteOrder(code)
@@ -164,7 +178,7 @@ function OrderDetailBody({ code }: { code: string }) {
             <div className="space-y-12">
               {items.length > 0 && <PrintSheet order={order} files={files} items={items} />}
               <PaymentBlock order={order} onChange={togglePayment} />
-              <OrderFacts o={order} onUpdateQuote={saveQuote} />
+              <OrderFacts o={order} onUpdateQuote={saveQuote} onUpdateSchedule={saveSchedule} />
             </div>
             <div className="order-first space-y-8 lg:order-none">
               <Timeline events={events} />

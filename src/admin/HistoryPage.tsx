@@ -18,10 +18,12 @@ function valueText(v: unknown): string {
 
 const detailLines = (detail: Record<string, unknown>) => Object.entries(detail).map(([k, v]) => `${k}: ${valueText(v)}`)
 
+const ORDER_LINK_ACTIONS = new Set(['order.status', 'order.quote', 'order.payment', 'order.schedule'])
+
 function Summary({ e }: { e: AuditRow }) {
   const text = describeAudit(e)
   // Chỉ đơn còn tồn tại mới có link; xoá đơn thì không.
-  if (e.action !== 'order.status' && e.action !== 'order.quote') return <>{text}</>
+  if (!ORDER_LINK_ACTIONS.has(e.action)) return <>{text}</>
   const [head, tail] = text.split(e.target)
   return (
     <>

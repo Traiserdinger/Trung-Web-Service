@@ -491,3 +491,26 @@ it('sau khi đổi trạng thái, paidAt trong khối Thanh toán cập nhật t
 
   expect(await screen.findByText('Đã thu tiền lúc 24/11 10:05')).toBeInTheDocument()
 })
+
+it('Ngày khách cần (Deadline): chọn ngày rồi Lưu → gọi setSchedule; bấm Xoá → gọi setSchedule(code, null)', async () => {
+  vi.mocked(api.getOrder).mockResolvedValue({ order, events: [ev0], files: [], items: [] })
+  vi.mocked(api.setSchedule)
+    .mockResolvedValueOnce({ dueDate: '2026-12-20' })
+    .mockResolvedValueOnce({ dueDate: null })
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+
+  const dateInput = screen.getByLabelText('Ngày khách cần')
+  expect(dateInput).toHaveValue('')
+  expect(screen.queryByRole('button', { name: 'Xoá hạn giao' })).toBeNull()
+
+  await u.type(dateInput, '2026-12-20')
+  await u.click(screen.getByRole('button', { name: 'Lưu hạn giao' }))
+  expect(api.setSchedule).toHaveBeenCalledWith(order.code, '2026-12-20')
+
+  const clearBtn = await screen.findByRole('button', { name: 'Xoá hạn giao' })
+  await u.click(clearBtn)
+  expect(api.setSchedule).toHaveBeenLastCalledWith(order.code, null)
+  expect(screen.queryByRole('button', { name: 'Xoá hạn giao' })).toBeNull()
+})

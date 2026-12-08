@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import * as api from './adminApi.ts'
 import { AdminApp } from './AdminApp.tsx'
 
-vi.mock('./adminApi.ts', async (orig) => ({ ...(await orig<typeof api>()), checkSession: vi.fn(), logout: vi.fn(), requestCode: vi.fn(), verifyCode: vi.fn(), listOrders: vi.fn(), listActiveOrders: vi.fn(), getOrder: vi.fn(), listColors: vi.fn(), getStats: vi.fn(), listAudit: vi.fn() }))
+vi.mock('./adminApi.ts', async (orig) => ({ ...(await orig<typeof api>()), checkSession: vi.fn(), logout: vi.fn(), requestCode: vi.fn(), verifyCode: vi.fn(), listOrders: vi.fn(), listActiveOrders: vi.fn(), getOrder: vi.fn(), listColors: vi.fn(), getStats: vi.fn(), listAudit: vi.fn(), getCalendar: vi.fn() }))
 
 const emptyList = { orders: [], total: 0, page: 1, pageSize: 30 }
 const stats: api.Stats = {
@@ -116,4 +116,13 @@ it('chủ: có link Lịch sử, #/history hiện trang lịch sử', async () =
   expect(await screen.findByRole('heading', { name: 'Lịch sử', level: 1 })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Lịch sử' })).toHaveAttribute('aria-current', 'page')
   expect(api.listAudit).toHaveBeenCalledWith(1)
+})
+
+it('#/calendar → hiện trang Lịch in và đánh dấu đúng mục menu', async () => {
+  window.location.hash = '#/calendar'
+  vi.mocked(api.checkSession).mockResolvedValue({ owner: true })
+  vi.mocked(api.getCalendar).mockResolvedValue({ month: '2026-12', days: {} })
+  render(<AdminApp />)
+  expect(await screen.findByRole('heading', { name: 'Lịch in', level: 1 })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Lịch in' })).toHaveAttribute('aria-current', 'page')
 })

@@ -195,6 +195,38 @@ export const setPayment = (code: string, paid: boolean) =>
     body: { paid },
   })
 
+export const setSchedule = (code: string, dueDate: string | null) =>
+  call<{ dueDate: string | null }>(`/api/orders/${encodeURIComponent(code)}/schedule`, {
+    method: 'PATCH',
+    body: { dueDate },
+  })
+
+export interface CalendarOrderItem {
+  code: string
+  customerName: string
+  colorName: string | null
+  colorHex: string | null
+  status: OrderStatus
+  finalHours: number | null
+  dueDate: string | null
+  printStartedAt: string | null
+  paidAt: string | null
+}
+
+export interface CalendarDay {
+  printHours: number
+  printing: CalendarOrderItem[]
+  due: CalendarOrderItem[]
+}
+
+export interface CalendarMonth {
+  month: string
+  days: Record<string, CalendarDay>
+}
+
+export const getCalendar = (month: string) =>
+  call<CalendarMonth>(`/api/calendar?month=${encodeURIComponent(month)}`)
+
 export const updateQuote = (code: string, body: FinalQuoteInput & { note?: string; sendEmail?: boolean }) =>
   call<{ quote: FinalQuoteSnapshot; emailSent: boolean }>(`/api/orders/${encodeURIComponent(code)}/quote`, {
     method: 'PATCH',

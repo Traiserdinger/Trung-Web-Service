@@ -72,6 +72,26 @@ describe('recordAudit', () => {
     expect((await rows(e))[0].notified).toBe(1)
   })
 
+  it('order.payment và order.schedule → mail cho chủ có link tới đơn', async () => {
+    const e = env()
+    await record(e, {
+      actor: 'khang@x.com',
+      action: 'order.payment',
+      target: CODE,
+      detail: { paid: true, before: null, after: '2026-11-30T03:05:00.000Z' },
+    })
+    await record(e, {
+      actor: 'khang@x.com',
+      action: 'order.schedule',
+      target: CODE,
+      detail: { before: null, after: '2026-12-10' },
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    for (const c of fetchMock.mock.calls) {
+      expect(sentData(c).text).toContain(`${ORIGIN}/#/orders/${CODE}`)
+    }
+  })
+
   it('xoá đơn / màu → mail không có link tới đơn', async () => {
     const e = env()
     await record(e, { actor: 'khang@x.com', action: 'order.delete', target: CODE, detail: { code: CODE } })
@@ -140,6 +160,15 @@ describe('describeAudit', () => {
     expect(describeAudit({ actor: 'a', action: 'order.payment', target: 'P3D-1', detail: { paid: false } })).toBe(
       'bỏ đánh dấu đã thu tiền đơn P3D-1',
     )
+  })
+
+  it('describeAudit order.schedule', () => {
+    expect(
+      describeAudit({ actor: 'a', action: 'order.schedule', target: 'P3D-1', detail: { before: null, after: '2026-12-10' } }),
+    ).toBe('cập nhật hạn giao đơn P3D-1 (2026-12-10)')
+    expect(
+      describeAudit({ actor: 'a', action: 'order.schedule', target: 'P3D-1', detail: { before: '2026-12-10', after: null } }),
+    ).toBe('xoá hạn giao đơn P3D-1')
   })
 })
 

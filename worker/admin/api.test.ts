@@ -554,6 +554,45 @@ describe('giờ in & đã thu tiền', () => {
     expect(cancelled.res.status).toBe(400)
     expect(cancelled.body).toEqual({ ok: false, error: 'Đơn đã huỷ' })
   })
+
+  it('PATCH /schedule: đặt dueDate, cập nhật lại, xoá bằng null, ghi audit order.schedule', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+
+    const r1 = await call(env, 'PATCH', `/api/orders/${CODE}/schedule`, { dueDate: '2026-12-15' })
+    expect(r1.res.status).toBe(200)
+    expect(r1.body).toEqual({ ok: true, dueDate: '2026-12-15' })
+    expect((await call(env, 'GET', `/api/orders/${CODE}`)).body?.order.dueDate).toBe('2026-12-15')
+
+    const a1 = await env.DB
+      .prepare('SELECT action, target, detail FROM admin_audit ORDER BY id DESC LIMIT 1')
+      .first<{ action: string; target: string; detail: string }>()
+    expect(a1).toMatchObject({ action: 'order.schedule', target: CODE })
+    expect(JSON.parse(a1!.detail)).toEqual({ before: null, after: '2026-12-15' })
+
+    const r2 = await call(env, 'PATCH', `/api/orders/${CODE}/schedule`, { dueDate: null })
+    expect(r2.res.status).toBe(200)
+    expect(r2.body).toEqual({ ok: true, dueDate: null })
+    expect((await call(env, 'GET', `/api/orders/${CODE}`)).body?.order.dueDate).toBeNull()
+
+    const a2 = await env.DB
+      .prepare('SELECT action, target, detail FROM admin_audit ORDER BY id DESC LIMIT 1')
+      .first<{ action: string; target: string; detail: string }>()
+    expect(a2).toMatchObject({ action: 'order.schedule', target: CODE })
+    expect(JSON.parse(a2!.detail)).toEqual({ before: '2026-12-15', after: null })
+  })
+
+  it('PATCH /schedule: ngày không hợp lệ (2026-02-30, 2026-13-01, chuỗi rác) → 400; đơn không có → 404; GET → 404', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    for (const bad of ['2026-02-30', '2026-13-01', '2026-00-10', '2026-1-5', 'abc', 123, undefined]) {
+      const r = await call(env, 'PATCH', `/api/orders/${CODE}/schedule`, bad === undefined ? {} : { dueDate: bad })
+      expect(r.res.status).toBe(400)
+      expect(r.body).toEqual({ ok: false, error: 'Ngày hạn giao không hợp lệ' })
+    }
+    expect((await call(env, 'GET', `/api/orders/${CODE}/schedule`)).res.status).toBe(404)
+    expect((await call(env, 'PATCH', '/api/orders/P3D-250101-ZZZZ/schedule', { dueDate: '2026-12-15' })).res.status).toBe(404)
+  })
 })
 
 describe('xoá đơn', () => {

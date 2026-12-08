@@ -162,12 +162,78 @@ function QuoteInlineForm({
   )
 }
 
+function ScheduleControl({
+  dueDate,
+  onSave,
+}: {
+  dueDate: string | null | undefined
+  onSave: (dueDate: string | null) => Promise<boolean>
+}) {
+  const current = dueDate ?? ''
+  const [draft, setDraft] = useState(current)
+  const [busy, setBusy] = useState(false)
+
+  async function save() {
+    setBusy(true)
+    try {
+      await onSave(draft || null)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function clear() {
+    setBusy(true)
+    try {
+      const ok = await onSave(null)
+      if (ok) setDraft('')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <input
+        type="date"
+        aria-label="Ngày khách cần"
+        value={draft}
+        disabled={busy}
+        onChange={(e) => setDraft(e.target.value)}
+        className={`${inputCls} tnum w-auto min-w-[155px] py-1.5 text-[14px]`}
+      />
+      <button
+        type="button"
+        aria-label="Lưu hạn giao"
+        disabled={busy || draft === current}
+        onClick={save}
+        className={`${btnSolder} px-3 py-1.5 text-[13px]`}
+      >
+        {busy ? 'Đang lưu…' : 'Lưu'}
+      </button>
+      {current && (
+        <button
+          type="button"
+          aria-label="Xoá hạn giao"
+          disabled={busy}
+          onClick={clear}
+          className={`${btnQuiet} px-3 py-1.5 text-[13px]`}
+        >
+          Xoá
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function OrderFacts({
   o,
   onUpdateQuote,
+  onUpdateSchedule,
 }: {
   o: OrderRow
   onUpdateQuote?: (body: FinalQuoteInput & { note?: string; sendEmail: boolean }) => Promise<boolean>
+  onUpdateSchedule?: (dueDate: string | null) => Promise<boolean>
 }) {
   const [editingQuote, setEditingQuote] = useState(false)
   const hasFinal = o.finalTotal != null
@@ -215,6 +281,14 @@ export function OrderFacts({
           r('Nhận hàng', describeDelivery(o)),
           r('Ghi chú của khách', o.customerNote),
           ...(o.orderType === 'consult' ? [r('Lý do tư vấn', reasons(o.consultReasons))] : []),
+          ...(onUpdateSchedule
+            ? [
+                r(
+                  'Ngày khách cần (Deadline)',
+                  <ScheduleControl key={o.dueDate ?? ''} dueDate={o.dueDate} onSave={onUpdateSchedule} />,
+                ),
+              ]
+            : []),
           r('Ngày tạo', <span className="tnum">{vnDateTime(o.createdAt)}</span>),
         ]}
       />

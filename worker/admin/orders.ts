@@ -6,7 +6,7 @@ import type { Env } from '../shared/env.ts'
 import { json, readJson } from '../shared/http.ts'
 import {
   changeStatus, deleteOrder, ensureOrderChildren, getOrder, listActiveOrders, listEvents, listOrderFiles,
-  listOrderItems, listOrders, PAGE_SIZE, setEventEmailSent, setOrderPaid, updateOrderQuote,
+  listOrderItems, listOrders, PAGE_SIZE, setEventEmailSent, setOrderPaid, updateOrderDueDate, updateOrderQuote,
   type FinalQuote, type OrderRow,
 } from '../shared/orderRepo.ts'
 import { vnTime } from '../shared/vnTime.ts'
@@ -279,6 +279,48 @@ async function handlePayment(
   return json({ ok: true, paidAt: res.after })
 }
 
+// Kiểm tra ngày YYYY-MM-DD có thật trên lịch.
+function isValidDateYmd(v: unknown): v is string {
+  if (typeof v !== 'string') return false
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v)
+  if (!m) return false
+  const y = Number(m[1])
+  const mo = Number(m[2])
+  const d = Number(m[3])
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return false
+  const dt = new Date(Date.UTC(y, mo - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d
+}
+
+// Cập nhật ngày khách cần (due_date); cho phép sửa bất cứ lúc nào kể cả xoá bằng null.
+async function handleSchedule(
+  req: Request,
+  env: Env,
+  code: string,
+  actor: string,
+  origin: string,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  const body = await readJson<{ dueDate?: unknown }>(req)
+  if (!body || (body.dueDate !== null && !isValidDateYmd(body.dueDate))) {
+    return json({ ok: false, error: 'Ngày hạn giao không hợp lệ' }, 400)
+  }
+  const res = await updateOrderDueDate(env.DB, code, body.dueDate)
+  if (!res) return json({ ok: false }, 404)
+  await recordAudit(
+    env,
+    {
+      actor,
+      action: 'order.schedule',
+      target: code,
+      detail: { before: res.before, after: res.after },
+    },
+    origin,
+    ctx,
+  )
+  return json({ ok: true, dueDate: res.after })
+}
+
 // Xoá đơn và ghi lịch sử (ảnh chụp đơn) trong cùng một batch, rồi báo chủ ở nền (ctx.waitUntil).
 async function handleDelete(
   env: Env,
@@ -329,12 +371,13 @@ export async function handleOrders(
     const r = await listOrders(env.DB, { status, q, phone, page })
     return json({ ok: true, ...r, page, pageSize: PAGE_SIZE })
   }
-  const m = /^\/api\/orders\/([^/]+)(\/(?:status|quote|payment))?$/.exec(pathname)
+  const m = /^\/api\/orders\/([^/]+)(\/(?:status|quote|payment|schedule))?$/.exec(pathname)
   if (!m) return null
   const code = decodeURIComponent(m[1])
   if (m[2] === '/status') return req.method === 'POST' ? handleStatus(req, env, code, actor, url.origin, ctx) : null
   if (m[2] === '/quote') return req.method === 'PATCH' ? handleQuote(req, env, code, actor, url.origin, ctx) : null
   if (m[2] === '/payment') return req.method === 'PATCH' ? handlePayment(req, env, code, actor, url.origin, ctx) : null
+  if (m[2] === '/schedule') return req.method === 'PATCH' ? handleSchedule(req, env, code, actor, url.origin, ctx) : null
   if (req.method === 'GET') {
     const order = await getOrder(env.DB, code)
     if (!order) return json({ ok: false }, 404)

@@ -5,6 +5,7 @@ export type AuditAction =
   | 'order.status'
   | 'order.quote'
   | 'order.payment'
+  | 'order.schedule'
   | 'order.delete'
   | 'color.create'
   | 'color.update'
@@ -35,6 +36,10 @@ export function describeAudit(e: AuditEntry): string {
     case 'order.payment':
       // detail: { paid: boolean; before: string | null; after: string | null }
       return d.paid ? `đánh dấu đã thu tiền đơn ${e.target}` : `bỏ đánh dấu đã thu tiền đơn ${e.target}`
+    case 'order.schedule':
+      return d.after != null
+        ? `cập nhật hạn giao đơn ${e.target} (${String(d.after)})`
+        : `xoá hạn giao đơn ${e.target}`
     case 'order.delete':
       return `xoá đơn ${e.target}`
     case 'color.create':
