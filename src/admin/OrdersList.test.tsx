@@ -161,4 +161,37 @@ describe('OrdersList', () => {
     render(<OrdersList />)
     expect(await screen.findByText(/Phiên đăng nhập hết hạn/)).toBeInTheDocument()
   })
+
+  it('Danh sách + chip lọc nhanh: tìm trên mọi đơn đang chạy, không chỉ 30 đơn của trang hiện tại', async () => {
+    const user = userEvent.setup()
+    const page1 = Array.from({ length: 30 }, (_, i) => ({ ...base, code: `P3D-261208-A${String(i).padStart(3, '0')}` }))
+    const overdue = { ...base, code: 'P3D-261201-LATE', status: 'printing' as const, dueDate: '2020-01-01' }
+    const noFile = { ...base, code: 'P3D-261201-NOFI', status: 'received' as const, fileStatus: 'pending' }
+    vi.mocked(api.listOrders).mockImplementation(async ({ page }) => ({
+      orders: page === 2 ? [overdue] : page1,
+      total: 31,
+      page: page ?? 1,
+      pageSize: 30,
+    }))
+    vi.mocked(api.listActiveOrders).mockResolvedValue({ orders: [...page1, overdue, noFile], truncated: false })
+
+    render(<OrdersList />)
+    await user.click(screen.getByRole('button', { name: 'Danh sách' }))
+    expect(await screen.findByText('31 đơn')).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Phân trang' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Sắp / Quá hạn' }))
+    expect(await screen.findByText('P3D-261201-LATE')).toBeInTheDocument()
+    expect(screen.queryByText('Không có đơn nào.')).toBeNull()
+    expect(screen.getByText('1 đơn khớp bộ lọc')).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Phân trang' })).toBeNull()
+
+    // Tab trạng thái vẫn được tôn trọng khi bật chip
+    await user.click(screen.getByRole('button', { name: 'Sắp / Quá hạn' }))
+    await user.click(screen.getByRole('button', { name: 'Chưa có file' }))
+    expect(await screen.findByText('P3D-261201-NOFI')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^Đang in 3D/ }))
+    expect(await screen.findByText('Không có đơn nào.')).toBeInTheDocument()
+    expect(screen.queryByText('P3D-261201-NOFI')).toBeNull()
+  })
 })

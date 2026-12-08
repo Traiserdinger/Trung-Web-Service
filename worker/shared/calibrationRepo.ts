@@ -91,25 +91,36 @@ interface RawSampleRow {
   calibrationExcluded: number
 }
 
+// Lấy tối đa `limitPerMaterial` đơn mới nhất cho MỖI loại nhựa (spec §3.2: cửa sổ theo từng nhóm),
+// để nhựa ít đơn (PETG) không bị nhựa nhiều đơn (PLA) đẩy ra khỏi mẫu. Nhóm ALL dùng hợp của các cửa sổ:
+// N đơn mới nhất chung luôn nằm trong hợp các N đơn mới nhất của từng loại.
 export async function listCalibrationSamples(
   db: D1Database,
-  limit = 120,
+  limitPerMaterial = 120,
 ): Promise<CalibrationSampleInput[]> {
   const { results } = await db
     .prepare(
-      `SELECT code, created_at AS createdAt, settings, estimate,
-              final_grams AS finalGrams, final_hours AS finalHours,
-              calibration_excluded AS calibrationExcluded
-       FROM orders
-       WHERE order_type = 'quote'
-         AND status != 'cancelled'
-         AND final_grams IS NOT NULL AND final_grams > 0
-         AND final_hours IS NOT NULL AND final_hours > 0
-         AND estimate IS NOT NULL
-       ORDER BY created_at DESC, code DESC
-       LIMIT ?`,
+      `WITH ranked AS (
+         SELECT code, created_at AS createdAt, settings, estimate,
+                final_grams AS finalGrams, final_hours AS finalHours,
+                calibration_excluded AS calibrationExcluded,
+                ROW_NUMBER() OVER (
+                  PARTITION BY CASE WHEN json_valid(settings) THEN json_extract(settings, '$.material') END
+                  ORDER BY created_at DESC, code DESC
+                ) AS rn
+         FROM orders
+         WHERE order_type = 'quote'
+           AND status != 'cancelled'
+           AND final_grams IS NOT NULL AND final_grams > 0
+           AND final_hours IS NOT NULL AND final_hours > 0
+           AND estimate IS NOT NULL
+       )
+       SELECT code, createdAt, settings, estimate, finalGrams, finalHours, calibrationExcluded
+       FROM ranked
+       WHERE rn <= ?
+       ORDER BY createdAt DESC, code DESC`,
     )
-    .bind(limit)
+    .bind(limitPerMaterial)
     .all<RawSampleRow>()
 
   const out: CalibrationSampleInput[] = []

@@ -191,4 +191,31 @@ describe('calibrationRepo', () => {
       },
     ])
   })
+
+  it('listCalibrationSamples giữ cửa sổ mẫu riêng cho từng loại nhựa (không bị nhựa khác đẩy ra)', async () => {
+    const db = createFakeD1()
+    for (let i = 0; i < 8; i++) {
+      await seedOrder(db, {
+        code: `P3D-261001-PET${i}`,
+        createdAt: `2026-10-0${i + 1}T00:00:00.000Z`,
+        settings: '{"material":"PETG"}',
+      })
+    }
+    for (let i = 0; i < 130; i++) {
+      await seedOrder(db, {
+        code: `P3D-261101-P${String(i).padStart(3, '0')}`,
+        createdAt: new Date(Date.UTC(2026, 10, 1) + i * 3_600_000).toISOString(),
+      })
+    }
+    // settings hỏng không được làm lỗi truy vấn
+    await seedOrder(db, { code: 'P3D-261208-BADS', settings: '{broken' })
+
+    const samples = await listCalibrationSamples(db)
+    expect(samples.filter((s) => s.material === 'PETG')).toHaveLength(8)
+    expect(samples.filter((s) => s.material === 'PLA')).toHaveLength(120)
+    expect(samples.some((s) => s.code === 'P3D-261208-BADS')).toBe(true)
+    // vẫn sắp mới nhất trước
+    const times = samples.map((s) => s.createdAt)
+    expect([...times].sort().reverse()).toEqual(times)
+  })
 })

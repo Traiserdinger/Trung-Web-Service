@@ -53,6 +53,10 @@ export function OrdersList({ initialStatus = '', initialQuery = '' }: Props) {
   const [error, setError] = useState('')
   const fail = useFail(setError)
   const byStatus = useStats()?.stats?.byStatus
+  // Chip lọc nhanh chỉ có nghĩa với đơn đang chạy: khi bật ở chế độ Danh sách thì lấy toàn bộ đơn
+  // đang chạy (như Kanban) để lọc, thay vì chỉ lọc 30 đơn của trang hiện tại.
+  const quickFilterOn = deadlineOnly || pendingFileOnly
+  const useActiveSource = view === 'kanban' || quickFilterOn
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -64,7 +68,7 @@ export function OrdersList({ initialStatus = '', initialQuery = '' }: Props) {
 
   useEffect(() => {
     let alive = true
-    if (view === 'kanban') {
+    if (useActiveSource) {
       listActiveOrders(q)
         .then((d) => alive && (setActiveData(d), setError('')))
         .catch((e: Error) => alive && fail(e))
@@ -76,7 +80,7 @@ export function OrdersList({ initialStatus = '', initialQuery = '' }: Props) {
     return () => {
       alive = false
     }
-  }, [view, status, q, page, fail])
+  }, [useActiveSource, status, q, page, fail])
 
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1
   const pick = (s: string) => {
@@ -96,16 +100,29 @@ export function OrdersList({ initialStatus = '', initialQuery = '' }: Props) {
 
   const filterOpts = { deadlineOnly, pendingFileOnly }
   const filteredActive = activeData ? applyQuickFilters(activeData.orders, filterOpts) : []
-  const filteredList = data ? applyQuickFilters(data.orders, filterOpts) : []
+  const listFromActive = view === 'list' && quickFilterOn
+  const statusFilter = status && status !== 'active' ? status : ''
+  const filteredList = listFromActive
+    ? activeData
+      ? filteredActive.filter((o) => !statusFilter || o.status === statusFilter)
+      : []
+    : data
+      ? data.orders
+      : []
+  const listLoaded = listFromActive ? activeData !== null : data !== null
 
   const lead =
     view === 'kanban'
       ? activeData
         ? `${filteredActive.length} đơn đang chạy${q ? ` khớp với "${q}"` : ''}`
         : ' '
-      : data
-        ? `${data.total} đơn${q ? ` khớp với "${q}"` : ''}`
-        : ' '
+      : listFromActive
+        ? activeData
+          ? `${filteredList.length} đơn khớp bộ lọc${q ? ` và "${q}"` : ''}`
+          : ' '
+        : data
+          ? `${data.total} đơn${q ? ` khớp với "${q}"` : ''}`
+          : ' '
 
   return (
     <div className="space-y-6">
@@ -236,12 +253,17 @@ export function OrdersList({ initialStatus = '', initialQuery = '' }: Props) {
                 </li>
               ))}
             </ul>
-            {data && filteredList.length === 0 && (
+            {listFromActive && activeData?.truncated && (
+              <p role="status" className="rounded-[10px] bg-caution-tint px-4 py-2.5 text-[14px] text-caution">
+                Chỉ lọc trong 200 đơn đang chạy gần nhất — dùng ô tìm kiếm để thu hẹp.
+              </p>
+            )}
+            {listLoaded && filteredList.length === 0 && (
               <p className="py-10 text-center text-[15px] text-slate">Không có đơn nào.</p>
             )}
           </div>
 
-          {pages > 1 && (
+          {!listFromActive && pages > 1 && (
             <nav aria-label="Phân trang" className="flex items-center justify-end gap-3 text-[14px]">
               <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={btnQuiet}>
                 Trước
