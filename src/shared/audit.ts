@@ -12,6 +12,9 @@ export type AuditAction =
   | 'color.reorder'
   | 'spool.create'
   | 'spool.delete'
+  | 'calibration.apply'
+  | 'calibration.reset'
+  | 'order.calibration'
 
 export interface AuditEntry {
   actor: string
@@ -54,6 +57,14 @@ export function describeAudit(e: AuditEntry): string {
       return `nhập cuộn nhựa ${String(d.colorName ?? '')} (${Number(d.priceVnd ?? 0).toLocaleString('vi-VN')}đ)`
     case 'spool.delete':
       return `xoá bản ghi cuộn nhựa ${String(d.colorName ?? e.target)}`
+    case 'calibration.apply':
+      return `áp hệ số hiệu chỉnh ${String(d.material ?? '')} (gram ×${String(d.gramsFactor ?? '')}, giờ ×${String(d.hoursFactor ?? '')})`
+    case 'calibration.reset':
+      return `đặt lại hệ số hiệu chỉnh ${String(d.material ?? '')} về mặc định`
+    case 'order.calibration':
+      return d.excluded
+        ? `loại đơn ${e.target} khỏi mẫu hiệu chỉnh`
+        : `đưa đơn ${e.target} lại vào mẫu hiệu chỉnh`
     default:
       return `${str(e.action)} ${e.target}`
   }

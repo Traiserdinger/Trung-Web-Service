@@ -33,7 +33,8 @@ function ownerMail(to: string, e: AuditEntry, at: string, origin: string) {
     e.action === 'order.status' ||
     e.action === 'order.quote' ||
     e.action === 'order.payment' ||
-    e.action === 'order.schedule'
+    e.action === 'order.schedule' ||
+    e.action === 'order.calibration'
   ) {
     lines.push('', `Xem đơn: ${origin}/#/orders/${encodeURIComponent(e.target)}`)
   }

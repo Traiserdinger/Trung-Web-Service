@@ -72,7 +72,7 @@ describe('recordAudit', () => {
     expect((await rows(e))[0].notified).toBe(1)
   })
 
-  it('order.payment và order.schedule → mail cho chủ có link tới đơn', async () => {
+  it('order.payment, order.schedule và order.calibration → mail cho chủ có link tới đơn', async () => {
     const e = env()
     await record(e, {
       actor: 'khang@x.com',
@@ -86,7 +86,13 @@ describe('recordAudit', () => {
       target: CODE,
       detail: { before: null, after: '2026-12-10' },
     })
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await record(e, {
+      actor: 'khang@x.com',
+      action: 'order.calibration',
+      target: CODE,
+      detail: { excluded: true },
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
     for (const c of fetchMock.mock.calls) {
       expect(sentData(c).text).toContain(`${ORIGIN}/#/orders/${CODE}`)
     }
@@ -181,6 +187,41 @@ describe('describeAudit', () => {
     expect(
       describeAudit({ actor: 'a', action: 'spool.delete', target: '7', detail: {} }),
     ).toBe('xoá bản ghi cuộn nhựa 7')
+  })
+
+  it('describeAudit calibration.apply, calibration.reset và order.calibration', () => {
+    expect(
+      describeAudit({
+        actor: 'a',
+        action: 'calibration.apply',
+        target: 'PLA',
+        detail: { material: 'PLA', gramsFactor: 1.12, hoursFactor: 1.25 },
+      }),
+    ).toBe('áp hệ số hiệu chỉnh PLA (gram ×1.12, giờ ×1.25)')
+    expect(
+      describeAudit({
+        actor: 'a',
+        action: 'calibration.reset',
+        target: 'ALL',
+        detail: { material: 'ALL' },
+      }),
+    ).toBe('đặt lại hệ số hiệu chỉnh ALL về mặc định')
+    expect(
+      describeAudit({
+        actor: 'a',
+        action: 'order.calibration',
+        target: 'P3D-1',
+        detail: { excluded: true },
+      }),
+    ).toBe('loại đơn P3D-1 khỏi mẫu hiệu chỉnh')
+    expect(
+      describeAudit({
+        actor: 'a',
+        action: 'order.calibration',
+        target: 'P3D-1',
+        detail: { excluded: false },
+      }),
+    ).toBe('đưa đơn P3D-1 lại vào mẫu hiệu chỉnh')
   })
 })
 

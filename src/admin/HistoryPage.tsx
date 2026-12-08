@@ -18,7 +18,7 @@ function valueText(v: unknown): string {
 
 const detailLines = (detail: Record<string, unknown>) => Object.entries(detail).map(([k, v]) => `${k}: ${valueText(v)}`)
 
-const ORDER_LINK_ACTIONS = new Set(['order.status', 'order.quote', 'order.payment', 'order.schedule'])
+const ORDER_LINK_ACTIONS = new Set(['order.status', 'order.quote', 'order.payment', 'order.schedule', 'order.calibration'])
 
 function Summary({ e }: { e: AuditRow }) {
   const text = describeAudit(e)
