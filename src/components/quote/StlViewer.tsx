@@ -35,9 +35,11 @@ export interface StlViewerProps {
   onSelectPart?: (partId: string) => void
 }
 
+// Tối: tấm PEI xám trung tính (không pha xanh) sáng hơn nền trang một bậc, để nhựa màu tối
+// vẫn tách khỏi bàn và bóng đổ còn nhìn thấy; đèn ngược (rim) viền sáng mép vật thể.
 const BED_THEME = {
-  light: { plate: 0xe8ece9, grid1: 0xb9c3be, grid2: 0xd3dad6, volume: 0xc5cec9, ground: 0xdfe5e1 },
-  dark: { plate: 0x26322d, grid1: 0x4a5a53, grid2: 0x34423c, volume: 0x46554f, ground: 0x1c2522 },
+  light: { plate: 0xe8ece9, grid1: 0xb9c3be, grid2: 0xd3dad6, volume: 0xc5cec9, ground: 0xdfe5e1, rim: 0, env: 0.85 },
+  dark: { plate: 0x3a403d, grid1: 0x66766e, grid2: 0x4a524e, volume: 0x5f6f68, ground: 0x2a322e, rim: 1.25, env: 1.05 },
 }
 
 const OVERFLOW_COLOR = '#f59e0b'
@@ -70,6 +72,7 @@ interface Ctx {
   viewRadius: number
   bed: Bed
   hemi: THREE.HemisphereLight
+  rim: THREE.DirectionalLight
   highlight: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
   /** Tam giác đang được rê chuột tới ở chế độ chọn mặt (-1 = không có) */
   hoverFace: number
@@ -219,7 +222,7 @@ export const StlViewer = forwardRef<StlViewerHandle, StlViewerProps>(function St
     const pmrem = new THREE.PMREMGenerator(renderer)
     const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
     scene.environment = env
-    scene.environmentIntensity = 0.85
+    scene.environmentIntensity = (dark ? BED_THEME.dark : BED_THEME.light).env
     track(env)
     track(pmrem)
 
@@ -236,6 +239,10 @@ export const StlViewer = forwardRef<StlViewerHandle, StlViewerProps>(function St
     scene.add(sun)
     const hemi = new THREE.HemisphereLight(0xffffff, dark ? BED_THEME.dark.ground : BED_THEME.light.ground, 0.45)
     scene.add(hemi)
+    // Đèn ngược từ phía sau-phải, tông bạc xanh rất nhẹ; chỉ bật ở giao diện tối
+    const rim = new THREE.DirectionalLight(0xd6efe2, (dark ? BED_THEME.dark : BED_THEME.light).rim)
+    rim.position.set(160, 140, -220)
+    scene.add(rim)
     const bedObj = buildBed(bed, dark, track)
     scene.add(bedObj.group)
 
@@ -277,6 +284,7 @@ export const StlViewer = forwardRef<StlViewerHandle, StlViewerProps>(function St
       viewRadius: bedRadius,
       bed: bedObj,
       hemi,
+      rim,
       highlight,
       hoverFace: -1,
       hoverMesh: null,
@@ -491,6 +499,8 @@ export const StlViewer = forwardRef<StlViewerHandle, StlViewerProps>(function St
     ctx.bed.plateMat.color.set(t.plate)
     ;(ctx.bed.volume.material as THREE.LineBasicMaterial).color.set(t.volume)
     ctx.hemi.groundColor.set(t.ground)
+    ctx.rim.intensity = t.rim
+    ctx.scene.environmentIntensity = t.env
     ctx.bed.group.remove(ctx.bed.grid)
     ctx.bed.grid.geometry.dispose()
     ;(ctx.bed.grid.material as THREE.Material).dispose()

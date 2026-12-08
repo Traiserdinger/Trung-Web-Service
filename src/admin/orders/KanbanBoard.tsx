@@ -47,7 +47,7 @@ export function KanbanBoard({ orders }: { orders: OrderListItem[] }) {
                     <li key={o.code}>
                       <a
                         href={orderHref(o.code)}
-                        className="block rounded-[10px] border border-mist/90 bg-paper p-3 transition-colors hover:border-ink/35 hover:bg-paper focus-visible:border-solder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-solder/25"
+                        className="block rounded-[10px] border border-mist/90 bg-paper p-3 shadow-raised transition-colors hover:border-ink/35 hover:bg-paper focus-visible:border-solder focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-solder/25"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="tnum truncate text-[14px] font-semibold text-ink">{o.code}</span>

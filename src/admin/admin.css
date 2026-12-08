@@ -28,7 +28,7 @@
 }
 
 :root[data-theme='dark'] .iso-shadow {
-  background: rgb(0 0 0 / 0.55);
+  background: rgb(0 0 0 / 0.75);
 }
 
 .iso-body {
@@ -97,6 +97,13 @@
 /* Mép mạ vàng ENIG: bước đang có việc */
 .iso[data-edge='enig'] .iso-top {
   box-shadow: inset 0 0 0 3px var(--color-enig);
+}
+
+/* Tối: bước đang có việc toả quầng vàng ENIG nhẹ, như đèn báo trên bo mạch */
+:root[data-theme='dark'] .iso[data-edge='enig'] .iso-top {
+  box-shadow:
+    inset 0 0 0 3px var(--color-enig),
+    0 0 28px -4px rgb(224 184 90 / 0.45);
 }
 
 .iso[data-edge='enig'] .iso-left {

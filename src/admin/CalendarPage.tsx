@@ -260,7 +260,7 @@ export function CalendarPage() {
 
         <aside
           aria-label="Chi tiết ngày đang chọn"
-          className="space-y-6 rounded-[16px] bg-paper p-5 ring-1 ring-mist lg:sticky lg:top-6 lg:self-start"
+          className="space-y-6 rounded-[16px] bg-paper p-5 shadow-raised ring-1 ring-mist lg:sticky lg:top-6 lg:self-start"
         >
           <header className="border-b border-mist pb-3">
             <p className="text-[12px] font-medium uppercase tracking-wide text-slate">Ngày đang chọn</p>

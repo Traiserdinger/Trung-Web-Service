@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { heroCallouts, projects } from '../../content/siteContent'
+import { currentTheme, useTheme } from '../../lib/theme'
 import type { EnclosureScene } from '../../three/enclosureScene'
 
 const mq = (q: string) => typeof window !== 'undefined' && window.matchMedia?.(q).matches
@@ -11,6 +12,11 @@ export function HeroStage() {
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
   const finePointer = mq('(pointer: fine)')
+  const [theme] = useTheme()
+
+  useEffect(() => {
+    sceneRef.current?.setDark(theme === 'dark')
+  }, [theme])
 
   useEffect(() => {
     const host = hostRef.current
@@ -26,6 +32,7 @@ export function HeroStage() {
             interactive: Boolean(mq('(pointer: fine)')),
             callouts: heroCallouts,
             onFirstAssembled: () => setReady(true),
+            dark: currentTheme() === 'dark',
           })
           if (mq('(prefers-reduced-motion: reduce)')) setReady(true)
         } catch {
@@ -57,6 +64,8 @@ export function HeroStage() {
 
   return (
     <div className="relative h-full w-full">
+      {/* Vùng đèn bàn (chỉ có màu ở giao diện tối) để bóng dưới vỏ đọc được trên nền tối */}
+      <div aria-hidden="true" className="stage-lamp pointer-events-none absolute inset-0" />
       <div
         ref={hostRef}
         className={`absolute inset-0 ${finePointer ? 'cursor-grab active:cursor-grabbing' : ''}`}

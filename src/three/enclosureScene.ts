@@ -7,6 +7,8 @@ import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRe
 
 export interface EnclosureScene {
   setExploded(exploded: boolean): void
+  /** Giao diện tối: bóng dưới vỏ đậm hơn (đặt trên vùng đèn bàn) và bật đèn viền phía sau */
+  setDark(dark: boolean): void
   dispose(): void
 }
 
@@ -16,6 +18,7 @@ export interface EnclosureSceneOptions {
   interactive: boolean
   callouts: { port: string; vent: string; standoff: string }
   onFirstAssembled?(): void
+  dark?: boolean
 }
 
 // ---- Kích thước (mm) ----
@@ -299,7 +302,12 @@ export function createEnclosureScene(host: HTMLElement, opts: EnclosureSceneOpti
   key.shadow.bias = -0.0004
   key.shadow.normalBias = 0.4
   scene.add(key)
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xdfe5e1, 0.5))
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xdfe5e1, 0.5)
+  scene.add(hemi)
+  // Đèn viền phía sau, chỉ sáng ở giao diện tối để mép vỏ tách khỏi nền
+  const rim = new THREE.DirectionalLight(0xd6efe2, 0)
+  rim.position.set(120, 110, -180)
+  scene.add(rim)
 
   const disposables: { dispose(): void }[] = [envTexture, pmrem]
   const track = <T extends { dispose(): void }>(x: T) => {
@@ -308,17 +316,15 @@ export function createEnclosureScene(host: HTMLElement, opts: EnclosureSceneOpti
   }
 
   // Sàn nhận bóng
-  const ground = new THREE.Mesh(
-    track(new THREE.PlaneGeometry(600, 600)),
-    track(new THREE.ShadowMaterial({ color: 0x1b2420, opacity: 0.1 })),
-  )
+  const groundMat = track(new THREE.ShadowMaterial({ color: 0x1b2420, opacity: 0.1 }))
+  const ground = new THREE.Mesh(track(new THREE.PlaneGeometry(600, 600)), groundMat)
   ground.rotation.x = -Math.PI / 2
   ground.receiveShadow = true
   scene.add(ground)
-  const contact = new THREE.Mesh(
-    track(new THREE.PlaneGeometry(W * 1.5, D * 1.6)),
-    track(new THREE.MeshBasicMaterial({ map: track(contactShadowTexture()), transparent: true, depthWrite: false })),
+  const contactMat = track(
+    new THREE.MeshBasicMaterial({ map: track(contactShadowTexture()), transparent: true, depthWrite: false }),
   )
+  const contact = new THREE.Mesh(track(new THREE.PlaneGeometry(W * 1.5, D * 1.6)), contactMat)
   contact.rotation.x = -Math.PI / 2
   contact.position.y = 0.05
   scene.add(contact)
@@ -630,7 +636,19 @@ export function createEnclosureScene(host: HTMLElement, opts: EnclosureSceneOpti
   }
   frame = requestAnimationFrame(loop)
 
+  const applyTheme = (dark: boolean) => {
+    groundMat.color.set(dark ? 0x000000 : 0x1b2420)
+    groundMat.opacity = dark ? 0.45 : 0.1
+    contactMat.color.set(dark ? 0x000000 : 0xffffff)
+    hemi.groundColor.set(dark ? 0x2a322e : 0xdfe5e1)
+    rim.intensity = dark ? 1.1 : 0
+    scene.environmentIntensity = dark ? 1.0 : 0.9
+    dirty = true
+  }
+  applyTheme(Boolean(opts.dark))
+
   return {
+    setDark: applyTheme,
     setExploded(v: boolean) {
       // Bấm trong lúc intro: coi như intro đã xong để nút và nhãn không bị kẹt ẩn
       markAssembledOnce()

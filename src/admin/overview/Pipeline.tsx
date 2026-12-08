@@ -68,7 +68,7 @@ function Step({ s, n, i }: { s: OrderStatus; n: number; i: number }) {
 /** Dây chuyền đơn: 7 khối isometric theo thứ tự trạng thái. */
 export function Pipeline({ byStatus }: { byStatus: Record<OrderStatus, number> }) {
   return (
-    <HScroll className="-mx-4 sm:mx-0" innerClassName="snap-x snap-mandatory px-4 sm:px-0">
+    <HScroll className="stage-lamp -mx-4 sm:mx-0" innerClassName="snap-x snap-mandatory px-4 sm:px-0">
       <ol className="relative flex min-w-[1044px] gap-1.5" aria-label="Dây chuyền đơn">
         <span
           aria-hidden="true"

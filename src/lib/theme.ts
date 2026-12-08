@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 export type Theme = 'light' | 'dark'
 
 const KEY = 'theme'
-const THEME_COLOR: Record<Theme, string> = { light: '#F7F8F6', dark: '#101815' }
+const THEME_COLOR: Record<Theme, string> = { light: '#F7F8F6', dark: '#0d1411' }
 
 function readStored(): Theme | null {
   try {

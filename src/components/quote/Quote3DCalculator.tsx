@@ -212,7 +212,7 @@ export function Quote3DCalculator({
       <div className="col-span-12 space-y-3 lg:col-span-7">
         <div onDragEnterCapture={() => (replaceNext.current = false)}>
           <DropZone ref={dropRef} onFiles={onFiles} disabled={locked} empty={items.length === 0 && !busy}>
-            <div className="stage-dots relative h-[380px] overflow-hidden rounded-[28px] ring-1 ring-mist sm:h-[520px] lg:h-[600px]">
+            <div className="stage-dots relative h-[380px] overflow-hidden rounded-[28px] shadow-raised ring-1 ring-mist sm:h-[520px] lg:h-[600px]">
               <StlViewer
                 ref={viewerRef}
                 parts={parts}
