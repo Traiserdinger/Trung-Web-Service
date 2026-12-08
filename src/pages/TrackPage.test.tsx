@@ -204,4 +204,47 @@ describe('TrackPage', () => {
       expect(items[i]).not.toHaveAttribute('aria-current')
     }
   })
+
+  describe('bước thanh toán của đơn thu sau', () => {
+    const cod = (paid: boolean | undefined) =>
+      view({
+        status: 'shipping',
+        paid,
+        events: [
+          { status: 'received', note: null, at: '2026-12-08T01:00:00Z' },
+          { status: 'printing', note: null, at: '2026-12-08T02:00:00Z' },
+          { status: 'printed', note: null, at: '2026-12-08T08:00:00Z' },
+          { status: 'shipping', note: 'Giao SPX, thu hộ', at: '2026-12-08T09:00:00Z' },
+        ],
+      })
+    const stepOf = (l: string) => screen.getAllByRole('listitem').find((i) => within(i).queryByText(l))!
+
+    it('chưa thu tiền (paid: false): hai bước thanh toán không có ✓, các bước khác đã qua vẫn ✓', async () => {
+      mockFetch({ ok: true, order: cod(false) })
+      render(<TrackPage />)
+      await submit()
+      await screen.findByText('Đang giao hàng', { selector: '[aria-current="step"] *' })
+      expect(stepOf('Đang thanh toán')).not.toHaveTextContent('✓')
+      expect(stepOf('Đã thanh toán')).not.toHaveTextContent('✓')
+      expect(stepOf('Đã thanh toán')).toHaveTextContent('○')
+      expect(stepOf('Đã nhận đơn')).toHaveTextContent('✓')
+      expect(stepOf('Đã in 3D')).toHaveTextContent('✓')
+    })
+
+    it('đã thu tiền (paid: true): hai bước thanh toán có ✓', async () => {
+      mockFetch({ ok: true, order: cod(true) })
+      render(<TrackPage />)
+      await submit()
+      await screen.findByText('Đang giao hàng', { selector: '[aria-current="step"] *' })
+      expect(stepOf('Đang thanh toán')).toHaveTextContent('✓')
+      expect(stepOf('Đã thanh toán')).toHaveTextContent('✓')
+    })
+
+    it('đơn đang ở bước Đang thanh toán và chưa thu tiền: bước đó vẫn là bước hiện tại', async () => {
+      mockFetch({ ok: true, order: view({ status: 'paid', paid: false }) })
+      render(<TrackPage />)
+      await submit()
+      expect(await screen.findByText('Đang thanh toán', { selector: '[aria-current="step"] *' })).toBeInTheDocument()
+    })
+  })
 })

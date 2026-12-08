@@ -121,7 +121,7 @@ Hệ quả cần biết: in lại (`printed → printing`) sẽ dời giờ in s
 - UI `StatusForm`: khi chọn `Đang in 3D` và đơn chưa có giờ in, hiện ô **"Số giờ in (giờ)"** bắt buộc; nếu đã có thì hiện ô đó điền sẵn để sửa (tuỳ chọn).
 
 **Đồng bộ nơi khác:**
-- `TrackPage.tsx`: tự hiển thị đủ 7 bước theo `PROGRESS` mới.
+- `TrackPage.tsx`: tự hiển thị đủ 7 bước theo `PROGRESS` mới. `TrackView` thêm `paid: boolean` (`paid_at IS NOT NULL`, không lộ thời điểm). Đơn đã qua hai bước thanh toán (`paid`, `confirmed`) mà `paid === false` (đơn thu sau) thì hai bước đó hiện ○ thay vì ✓, để khách không thấy "Đã thanh toán" khi chưa trả tiền *(chủ chọn sau review QA)*. Thiếu khoá `paid` (Worker cũ) thì hiển thị như trước.
 - `Overview > Pipeline`: 7 khối isometric, cuộn ngang khi hẹp.
 - `Datasheet`: giữ ô "Đang thanh toán" đếm `byStatus.paid` như hiện tại.
 

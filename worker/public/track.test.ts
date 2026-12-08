@@ -96,4 +96,14 @@ describe('POST /api/track', () => {
     expect(body.order).not.toHaveProperty('deliveryAddress')
     for (const leak of ['phone', 'email', 'name', 'Secret', '0913', 'secret@', 'ghi chu']) expect(text).not.toContain(leak)
   })
+
+  it('paid: false khi chưa thu tiền (paid_at NULL), true khi đã đánh dấu thu tiền', async () => {
+    const env = await seeded()
+    const before = JSON.parse(await (await track(env, { code: row.code, phone: '0913014605' })).text())
+    expect(before.order.paid).toBe(false)
+    await env.DB.prepare('UPDATE orders SET paid_at = ? WHERE code = ?').bind('2026-12-08T03:00:00.000Z', row.code).run()
+    const after = JSON.parse(await (await track(env, { code: row.code, phone: '0913014605' }, '2.2.2.2')).text())
+    expect(after.order.paid).toBe(true)
+    expect(JSON.stringify(after.order)).not.toContain('2026-12-08T03:00')
+  })
 })

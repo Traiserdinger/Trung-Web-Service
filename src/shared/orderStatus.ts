@@ -47,6 +47,11 @@ export interface TrackView {
   items: { name: string; quantity: number }[]
   estimateTotal: number | null
   finalTotal: number | null
+  /** Đã thu tiền (paid_at khác NULL). Thiếu khoá (Worker bản cũ) thì coi như không biết, hiển thị như trước. */
+  paid?: boolean
   status: OrderStatus
   events: { status: OrderStatus; note: string | null; at: string }[]
 }
+
+// Hai bước thanh toán: với đơn thu sau, chỉ hiện "đã qua" khi đơn đã được đánh dấu thu tiền.
+export const PAYMENT_STEPS: readonly OrderStatus[] = ['paid', 'confirmed']
