@@ -3,7 +3,7 @@ import { SiteFooter } from '../components/layout/SiteFooter'
 import { Nav } from '../components/site/Nav'
 import { trackOrder } from '../lib/api'
 import { clearRecentOrders, listRecentOrders } from '../lib/recentOrders'
-import { PROGRESS, STATUS_LABEL, type OrderStatus, type TrackView } from '../shared/orderStatus'
+import { PAYMENT_STEPS, PROGRESS, STATUS_LABEL, type OrderStatus, type TrackView } from '../shared/orderStatus'
 import { formatVnd } from '../utils/format'
 
 const inputCls =
@@ -85,7 +85,9 @@ function Result({ order }: { order: TrackView }) {
         <ol className="mt-6 space-y-4">
           {PROGRESS.map((s, i) => {
             const ev = latest(order, s)
-            const state = i < currentIdx ? 'done' : i === currentIdx ? 'current' : 'todo'
+            // Đơn thu sau đã qua bước thanh toán mà chưa thu tiền: không báo "đã thanh toán" cho khách.
+            const unpaidPast = i < currentIdx && order.paid === false && PAYMENT_STEPS.includes(s)
+            const state = i < currentIdx && !unpaidPast ? 'done' : i === currentIdx ? 'current' : 'todo'
             return (
               <li key={s} aria-current={state === 'current' ? 'step' : undefined} className="flex gap-3">
                 <span

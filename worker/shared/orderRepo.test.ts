@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import { applyMigration, createFakeD1 } from '../test/fakeD1.ts'
 import {
-  aggregateFileStatus, deleteOrder, ensureOrderChildren, getOrder, insertOrder, listOrderFiles, listOrderItems, setFileSaved,
+  aggregateFileStatus, changeStatus, deleteOrder, ensureOrderChildren, getOrder, insertOrder, listOrderFiles,
+  listOrderItems, setFileSaved, setOrderPaid,
   type OrderFileRow, type OrderItemRow, type OrderRow,
 } from './orderRepo.ts'
 
@@ -145,7 +146,19 @@ describe('migration 0005', () => {
     const db = createFakeD1({ upTo: '0005' })
     await insertOrder(db, row())
     applyMigration(db, '0006')
-    const o = await getOrder(db, CODE)
+    // (DB dừng ở 0006 nên chưa có cột 0007: đọc trực tiếp bằng SQL thay vì getOrder)
+    const o = await db
+      .prepare(
+        `SELECT final_total AS finalTotal, final_grams AS finalGrams, final_hours AS finalHours,
+          final_material_color AS finalMaterialColor FROM orders WHERE code = ?`,
+      )
+      .bind(CODE)
+      .first<{
+        finalTotal: number | null
+        finalGrams: number | null
+        finalHours: number | null
+        finalMaterialColor: string | null
+      }>()
     expect(o?.finalTotal).toBeNull()
     expect(o?.finalGrams).toBeNull()
     expect(o?.finalHours).toBeNull()
@@ -276,5 +289,165 @@ describe('ensureOrderChildren', () => {
     expect(await listOrderFiles(db, CODE)).toHaveLength(3)
     expect(await listOrderItems(db, CODE)).toHaveLength(2)
     expect(await listOrderFiles(db, 'P3D-250101-ZZZZ')).toHaveLength(0)
+  })
+})
+
+describe('changeStatus mốc thời gian và setOrderPaid', () => {
+  const T1 = '2025-02-01T08:00:00.000Z'
+  const T2 = '2025-02-01T09:00:00.000Z'
+  const T3 = '2025-02-01T10:00:00.000Z'
+  const T4 = '2025-02-01T11:00:00.000Z'
+
+  it('vào printing: print_started_at = at; printing → printing giữ nguyên mốc', async () => {
+    const db = createFakeD1()
+    await insertOrder(db, row())
+    await changeStatus(db, CODE, 'printing', null, T1)
+    expect((await getOrder(db, CODE))?.printStartedAt).toBe(T1)
+    await changeStatus(db, CODE, 'printing', 'Đổi cuộn nhựa', T2)
+    expect((await getOrder(db, CODE))?.printStartedAt).toBe(T1)
+  })
+
+  it('printing → printed → shipping → done giữ print_started_at; printed → printing (in lại) đặt mốc mới', async () => {
+    const db = createFakeD1()
+    await insertOrder(db, row())
+    await changeStatus(db, CODE, 'printing', null, T1)
+    await changeStatus(db, CODE, 'printed', null, T2)
+    expect((await getOrder(db, CODE))?.printStartedAt).toBe(T1)
+    await changeStatus(db, CODE, 'shipping', null, T3)
+    expect((await getOrder(db, CODE))?.printStartedAt).toBe(T1)
+    await changeStatus(db, CODE, 'done', null, T4)
+    expect((await getOrder(db, CODE))?.printStartedAt).toBe(T1)
+
+    // In lại từ printed → printing đặt mốc mới
+    const code2 = 'P3D-250101-REPR'
+    await insertOrder(db, row({ code: code2 }))
+    await changeStatus(db, code2, 'printing', null, T1)
+    await changeStatus(db, code2, 'printed', null, T2)
+    await changeStatus(db, code2, 'printing', 'In lại', T3)
+    expect((await getOrder(db, code2))?.printStartedAt).toBe(T3)
+  })
+
+  it('lùi về received / paid / confirmed hoặc cancelled → print_started_at null', async () => {
+    const db = createFakeD1()
+    for (const target of ['received', 'paid', 'confirmed', 'cancelled'] as const) {
+      const code = `P3D-250101-${target.slice(0, 4).toUpperCase()}`
+      await insertOrder(db, row({ code }))
+      await changeStatus(db, code, 'printing', null, T1)
+      expect((await getOrder(db, code))?.printStartedAt).toBe(T1)
+      await changeStatus(db, code, target, null, T2)
+      expect((await getOrder(db, code))?.printStartedAt).toBeNull()
+    }
+  })
+
+  it('confirmed ghi paid_at = at; vào confirmed lần hai không đổi paid_at', async () => {
+    const db = createFakeD1()
+    await insertOrder(db, row())
+    await changeStatus(db, CODE, 'confirmed', null, T1)
+    expect((await getOrder(db, CODE))?.paidAt).toBe(T1)
+    await changeStatus(db, CODE, 'confirmed', 'Ghi chú thêm', T2)
+    expect((await getOrder(db, CODE))?.paidAt).toBe(T1)
+    await changeStatus(db, CODE, 'printing', null, T3)
+    await changeStatus(db, CODE, 'confirmed', null, T4)
+    expect((await getOrder(db, CODE))?.paidAt).toBe(T1)
+  })
+
+  it('printing / printed / shipping / done KHÔNG tự ghi paid_at', async () => {
+    const db = createFakeD1()
+    await insertOrder(db, row())
+    for (const [i, st] of (['printing', 'printed', 'shipping', 'done'] as const).entries()) {
+      await changeStatus(db, CODE, st, null, `2025-02-01T0${i + 1}:00:00.000Z`)
+      expect((await getOrder(db, CODE))?.paidAt).toBeNull()
+    }
+  })
+
+  it('markPaid: true khi sang shipping / done ghi paid_at nếu đang null, giữ nguyên nếu đã có', async () => {
+    const db = createFakeD1()
+    await insertOrder(db, row())
+    await changeStatus(db, CODE, 'shipping', null, T1, undefined, { markPaid: true })
+    expect((await getOrder(db, CODE))?.paidAt).toBe(T1)
+    await changeStatus(db, CODE, 'done', null, T2, undefined, { markPaid: true })
+    expect((await getOrder(db, CODE))?.paidAt).toBe(T1)
+
+    const code2 = 'P3D-250101-DONE'
+    await insertOrder(db, row({ code: code2 }))
+    await changeStatus(db, code2, 'done', null, T2, undefined, { markPaid: true })
+    expect((await getOrder(db, code2))?.paidAt).toBe(T2)
+
+    // markPaid không áp dụng cho trạng thái khác shipping / done
+    const code3 = 'P3D-250101-PRNT'
+    await insertOrder(db, row({ code: code3 }))
+    await changeStatus(db, code3, 'printing', null, T1, undefined, { markPaid: true })
+    expect((await getOrder(db, code3))?.paidAt).toBeNull()
+  })
+
+  it('lùi về received / paid hoặc cancelled → paid_at null', async () => {
+    const db = createFakeD1()
+    for (const target of ['received', 'paid', 'cancelled'] as const) {
+      const code = `P3D-250101-P${target.slice(0, 3).toUpperCase()}`
+      await insertOrder(db, row({ code }))
+      await changeStatus(db, code, 'confirmed', null, T1)
+      await changeStatus(db, code, 'printing', null, T2)
+      expect((await getOrder(db, code))?.paidAt).toBe(T1)
+      await changeStatus(db, code, target, null, T3)
+      const o = await getOrder(db, code)
+      expect(o?.paidAt).toBeNull()
+      expect(o?.printStartedAt).toBeNull()
+    }
+  })
+
+  it('extra.hours ghi final_hours, không đụng 3 cột final_* còn lại; quote có hours thì quote thắng', async () => {
+    const db = createFakeD1()
+    await insertOrder(db, row())
+    await changeStatus(db, CODE, 'paid', null, T1, {
+      total: 150_000, grams: 50, hours: 2.5, materialColor: 'PLA Đen',
+    })
+    await changeStatus(db, CODE, 'printing', null, T2, undefined, { hours: 4.25 })
+    expect(await getOrder(db, CODE)).toMatchObject({
+      finalTotal: 150_000, finalGrams: 50, finalHours: 4.25, finalMaterialColor: 'PLA Đen',
+    })
+    // Không truyền hours → giữ nguyên final_hours
+    await changeStatus(db, CODE, 'printed', null, T3)
+    expect((await getOrder(db, CODE))?.finalHours).toBe(4.25)
+    // Có cả quote và extra.hours → quote thắng
+    await changeStatus(
+      db, CODE, 'paid', null, T4,
+      { total: 200_000, grams: 80, hours: 5, materialColor: 'PETG Trắng' },
+      { hours: 9 },
+    )
+    expect(await getOrder(db, CODE)).toMatchObject({
+      finalTotal: 200_000, finalGrams: 80, finalHours: 5, finalMaterialColor: 'PETG Trắng',
+    })
+  })
+
+  it('trả order snapshot đúng sau cập nhật', async () => {
+    const db = createFakeD1()
+    await insertOrder(db, row())
+    await changeStatus(db, CODE, 'confirmed', null, T1)
+    const { event, order } = await changeStatus(db, CODE, 'printing', 'Bắt đầu in', T2, undefined, { hours: 3.5 })
+    expect(event).toMatchObject({
+      orderCode: CODE, status: 'printing', note: 'Bắt đầu in', createdAt: T2, emailSent: null,
+    })
+    expect(typeof event.id).toBe('number')
+    expect(order).toEqual({
+      status: 'printing', printStartedAt: T2, paidAt: T1, finalHours: 3.5,
+    })
+  })
+
+  it('setOrderPaid: true ghi at nếu null, giữ nếu đã có; false đặt null; trả before/after; đơn không có → null', async () => {
+    const db = createFakeD1()
+    expect(await setOrderPaid(db, 'P3D-999999-NONE', true, T1)).toBeNull()
+
+    await insertOrder(db, row())
+    expect(await setOrderPaid(db, CODE, true, T1)).toEqual({ before: null, after: T1 })
+    expect((await getOrder(db, CODE))?.paidAt).toBe(T1)
+
+    expect(await setOrderPaid(db, CODE, true, T2)).toEqual({ before: T1, after: T1 })
+    expect((await getOrder(db, CODE))?.paidAt).toBe(T1)
+
+    expect(await setOrderPaid(db, CODE, false, T3)).toEqual({ before: T1, after: null })
+    expect((await getOrder(db, CODE))?.paidAt).toBeNull()
+
+    expect(await setOrderPaid(db, CODE, false, T4)).toEqual({ before: null, after: null })
+    expect((await getOrder(db, CODE))?.paidAt).toBeNull()
   })
 })

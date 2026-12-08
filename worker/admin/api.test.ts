@@ -128,7 +128,7 @@ describe('đổi trạng thái', () => {
   it('PUBLIC_SITE_URL có dấu / cuối: link tra cứu không có //', async () => {
     const env = { ...adminEnv(), PUBLIC_SITE_URL: 'https://site/' }
     await insertOrder(env.DB, row())
-    await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', note: null })
+    await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', note: null, hours: 2 })
     const sent = JSON.parse(fetchMock.mock.calls[0][1].body)
     const data = typeof sent.data === 'string' ? JSON.parse(sent.data) : sent.data
     expect(data.text).toContain(`https://site/tra-cuu?ma=${CODE}`)
@@ -136,7 +136,7 @@ describe('đổi trạng thái', () => {
   it('printing có email → event mới, gửi notifyStatus, email_sent 1', async () => {
     const env = adminEnv()
     await insertOrder(env.DB, row())
-    const { res, body } = await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', note: 'Bắt đầu in' })
+    const { res, body } = await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', note: 'Bắt đầu in', hours: 2 })
     expect(res.status).toBe(200)
     expect(body?.ok).toBe(true)
     expect(body?.event).toMatchObject({ status: 'printing', note: 'Bắt đầu in', emailSent: 1 })
@@ -169,7 +169,7 @@ describe('đổi trạng thái', () => {
     const env = adminEnv()
     await insertOrder(env.DB, row())
     fetchMock.mockRejectedValue(new Error('boom'))
-    const { res, body } = await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing' })
+    const { res, body } = await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', hours: 2 })
     expect(res.status).toBe(200)
     expect(body?.event.emailSent).toBe(0)
     expect((await env.DB.prepare('SELECT email_sent FROM order_events ORDER BY id DESC').first<{ email_sent: number }>())?.email_sent).toBe(0)
@@ -272,6 +272,7 @@ describe('giá chốt & email thanh toán', () => {
     const { res, body } = await call(env, 'POST', `/api/orders/${CODE}/status`, {
       status: 'printing',
       sendEmail: false,
+      hours: 2,
     })
     expect(res.status).toBe(200)
     expect(body?.event).toMatchObject({ status: 'printing', emailSent: null })
@@ -397,6 +398,164 @@ describe('giá chốt & email thanh toán', () => {
   })
 })
 
+describe('giờ in & đã thu tiền', () => {
+  it('printing khi đơn chưa có final_hours và không gửi hours → 400 "Cần nhập số giờ in", DB không đổi', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    const { res, body } = await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing' })
+    expect(res.status).toBe(400)
+    expect(body).toEqual({ ok: false, error: 'Cần nhập số giờ in' })
+    expect(fetchMock).not.toHaveBeenCalled()
+    const detail = (await call(env, 'GET', `/api/orders/${CODE}`)).body
+    expect(detail?.order.status).toBe('received')
+    expect(detail?.order.finalHours).toBeNull()
+    expect(detail?.order.printStartedAt).toBeNull()
+    expect(detail?.events).toHaveLength(1)
+  })
+
+  it('printing kèm hours: 3.5 → 200, final_hours 3.5, order.printStartedAt có giá trị', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row({ customerEmail: null }))
+    const { res, body } = await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', hours: 3.5 })
+    expect(res.status).toBe(200)
+    expect(body?.ok).toBe(true)
+    expect(body?.order).toMatchObject({ status: 'printing', finalHours: 3.5, paidAt: null })
+    expect(typeof body?.order.printStartedAt).toBe('string')
+    const detail = (await call(env, 'GET', `/api/orders/${CODE}`)).body
+    expect(detail?.order.finalHours).toBe(3.5)
+    expect(detail?.order.printStartedAt).toBe(body?.order.printStartedAt)
+  })
+
+  it('printing khi đơn đã có final_hours > 0 → 200 không cần hours (kể cả printing → printing)', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row({ customerEmail: null }))
+    await call(env, 'PATCH', `/api/orders/${CODE}/quote`, {
+      total: 120000, grams: 30, hours: 4, materialColor: 'PLA - Đỏ',
+    })
+    const r1 = await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing' })
+    expect(r1.res.status).toBe(200)
+    expect(r1.body?.order).toMatchObject({ status: 'printing', finalHours: 4 })
+    expect(typeof r1.body?.order.printStartedAt).toBe('string')
+
+    const r2 = await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', note: 'In lại' })
+    expect(r2.res.status).toBe(200)
+    expect(r2.body?.order.printStartedAt).toBe(r1.body?.order.printStartedAt)
+    expect(r2.body?.order.finalHours).toBe(4)
+  })
+
+  it('hours 0 / -1 / 10001 / "3" → 400 "Thời gian in phải lớn hơn 0 và không quá 10.000 giờ"', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row({ customerEmail: null }))
+    for (const bad of [0, -1, 10_001, '3']) {
+      const { res, body } = await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', hours: bad })
+      expect(res.status).toBe(400)
+      expect(body).toEqual({ ok: false, error: 'Thời gian in phải lớn hơn 0 và không quá 10.000 giờ' })
+    }
+    const detail = (await call(env, 'GET', `/api/orders/${CODE}`)).body
+    expect(detail?.order.status).toBe('received')
+    expect(detail?.events).toHaveLength(1)
+  })
+
+  it('markPaid: true với done → order.paidAt có giá trị; với printing → 400', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row({ customerEmail: null }))
+    const bad = await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', hours: 2, markPaid: true })
+    expect(bad.res.status).toBe(400)
+    expect(bad.body).toEqual({ ok: false, error: 'Chỉ đánh dấu đã thu tiền khi chuyển sang Đang giao hàng hoặc Hoàn tất' })
+
+    const badType = await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'done', markPaid: 'yes' })
+    expect(badType.res.status).toBe(400)
+
+    const ok = await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'done', markPaid: true })
+    expect(ok.res.status).toBe(200)
+    expect(ok.body?.order.status).toBe('done')
+    expect(typeof ok.body?.order.paidAt).toBe('string')
+    const detail = (await call(env, 'GET', `/api/orders/${CODE}`)).body
+    expect(detail?.order.paidAt).toBe(ok.body?.order.paidAt)
+  })
+
+  it('confirmed → order.paidAt có giá trị, gửi statusEmail (không phải paymentEmail)', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    await call(env, 'PATCH', `/api/orders/${CODE}/quote`, {
+      total: 150000, grams: 40, hours: 2, materialColor: 'PLA - Đỏ',
+    })
+    const { res, body } = await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'confirmed' })
+    expect(res.status).toBe(200)
+    expect(body?.order.status).toBe('confirmed')
+    expect(typeof body?.order.paidAt).toBe('string')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body)
+    const data = typeof sent.data === 'string' ? JSON.parse(sent.data) : sent.data
+    expect(data.html).toBeUndefined()
+    expect(data.text).toContain('Đã thanh toán')
+  })
+
+  it('PATCH /payment { paid: true } → paidAt, audit order.payment { paid: true, before: null, after }', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row({ status: 'printing' }))
+    const { res, body } = await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: true })
+    expect(res.status).toBe(200)
+    expect(body?.ok).toBe(true)
+    expect(typeof body?.paidAt).toBe('string')
+    const detail = (await call(env, 'GET', `/api/orders/${CODE}`)).body
+    expect(detail?.order.paidAt).toBe(body?.paidAt)
+    const audit = await env.DB
+      .prepare('SELECT action, target, detail FROM admin_audit ORDER BY id DESC LIMIT 1')
+      .first<{ action: string; target: string; detail: string }>()
+    expect(audit).toMatchObject({ action: 'order.payment', target: CODE })
+    expect(JSON.parse(audit!.detail)).toEqual({ paid: true, before: null, after: body?.paidAt })
+  })
+
+  it('PATCH /payment lần hai giữ nguyên paidAt; { paid: false } → null; đơn chưa thu bỏ đánh dấu vẫn 200 và null', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row({ status: 'shipping' }))
+    const r0 = await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: false })
+    expect(r0.res.status).toBe(200)
+    expect(r0.body).toEqual({ ok: true, paidAt: null })
+
+    const r1 = await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: true })
+    expect(r1.res.status).toBe(200)
+    const firstPaidAt = r1.body?.paidAt as string
+    expect(typeof firstPaidAt).toBe('string')
+
+    const r2 = await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: true })
+    expect(r2.res.status).toBe(200)
+    expect(r2.body?.paidAt).toBe(firstPaidAt)
+
+    const r3 = await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: false })
+    expect(r3.res.status).toBe(200)
+    expect(r3.body).toEqual({ ok: true, paidAt: null })
+    const detail = (await call(env, 'GET', `/api/orders/${CODE}`)).body
+    expect(detail?.order.paidAt).toBeNull()
+  })
+
+  it('PATCH /payment: body sai → 400; đơn không có → 404; đơn received/paid/confirmed/cancelled không cho đánh dấu → 400', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+    expect((await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: 'true' })).res.status).toBe(400)
+    expect((await call(env, 'PATCH', `/api/orders/${CODE}/payment`, {})).res.status).toBe(400)
+    expect((await call(env, 'GET', `/api/orders/${CODE}/payment`)).res.status).toBe(404)
+    expect((await call(env, 'PATCH', '/api/orders/P3D-250101-ZZZZ/payment', { paid: true })).res.status).toBe(404)
+
+    const onReceived = await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: true })
+    expect(onReceived.res.status).toBe(400)
+    expect(onReceived.body?.error).toContain('Chỉ đánh dấu đã thu tiền')
+    expect((await call(env, 'GET', `/api/orders/${CODE}`)).body?.order.paidAt).toBeNull()
+
+    await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'paid', sendEmail: false })
+    expect((await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: true })).res.status).toBe(400)
+
+    await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'confirmed', sendEmail: false })
+    expect((await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: true })).res.status).toBe(400)
+
+    await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'cancelled' })
+    const cancelled = await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: true })
+    expect(cancelled.res.status).toBe(400)
+    expect(cancelled.body).toEqual({ ok: false, error: 'Đơn đã huỷ' })
+  })
+})
+
 describe('xoá đơn', () => {
   it('confirm sai → 400, đơn còn; đúng → đơn và events mất, không gửi mail', async () => {
     const env = adminEnv()
@@ -517,12 +676,12 @@ describe('lịch sử thay đổi', () => {
   it('admin phụ đổi trạng thái → 1 dòng order.status, mail cho chủ, phản hồi giống hệt chủ', async () => {
     const env = adminEnv()
     await insertOrder(env.DB, row())
-    const r = await callAs(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', note: 'Bắt đầu in' })
+    const r = await callAs(env, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', note: 'Bắt đầu in', hours: 2 })
     expect(r.res.status).toBe(200)
     const a = await audits(env)
     expect(a).toHaveLength(1)
     expect(a[0]).toMatchObject({ actor: 'other@x.com', action: 'order.status', target: CODE, notified: 1 })
-    expect(JSON.parse(a[0].detail)).toEqual({ from: 'received', to: 'printing', note: 'Bắt đầu in', sendEmail: true, customerEmailed: true })
+    expect(JSON.parse(a[0].detail)).toEqual({ from: 'received', to: 'printing', note: 'Bắt đầu in', sendEmail: true, customerEmailed: true, hours: 2 })
     const mails = ownerMails()
     expect(mails).toHaveLength(1)
     expect(mails[0].subject).toBe(`[In 3D Trung] other@x.com đã đổi đơn ${CODE} sang Đang in 3D`)
@@ -530,8 +689,12 @@ describe('lịch sử thay đổi', () => {
 
     const env2 = adminEnv()
     await insertOrder(env2.DB, row())
-    const o = await call(env2, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', note: 'Bắt đầu in' })
-    const strip = (b: Record<string, unknown> | null) => ({ ...b, event: { ...(b?.event as object), createdAt: '' } })
+    const o = await call(env2, 'POST', `/api/orders/${CODE}/status`, { status: 'printing', note: 'Bắt đầu in', hours: 2 })
+    const strip = (b: Record<string, unknown> | null) => ({
+      ...b,
+      event: { ...(b?.event as object), createdAt: '' },
+      order: { ...(b?.order as object), printStartedAt: '' },
+    })
     expect(Object.keys(r.body!)).toEqual(Object.keys(o.body!))
     expect(strip(r.body)).toEqual(strip(o.body))
     expect([...r.res.headers]).toEqual([...o.res.headers])
@@ -567,7 +730,7 @@ describe('lịch sử thay đổi', () => {
     fetchMock.mockRejectedValue(new Error('timeout'))
     const r = await callAs(env, 'POST', `/api/orders/${CODE}/status`, { status: 'paid' })
     expect(r.res.status).toBe(200)
-    expect(Object.keys(r.body!)).toEqual(['ok', 'event'])
+    expect(Object.keys(r.body!)).toEqual(['ok', 'event', 'order'])
     expect(r.body?.event).toMatchObject({ status: 'paid', emailSent: null })
     const a = await audits(env)
     expect(a[0]).toMatchObject({ action: 'order.status', notified: 0 })

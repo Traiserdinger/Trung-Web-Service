@@ -6,7 +6,7 @@ import type { Env } from '../shared/env.ts'
 import { json, readJson } from '../shared/http.ts'
 import {
   changeStatus, deleteOrder, ensureOrderChildren, getOrder, listEvents, listOrderFiles, listOrderItems, listOrders,
-  PAGE_SIZE, setEventEmailSent, updateOrderQuote, type FinalQuote, type OrderRow,
+  PAGE_SIZE, setEventEmailSent, setOrderPaid, updateOrderQuote, type FinalQuote, type OrderRow,
 } from '../shared/orderRepo.ts'
 import { vnTime } from '../shared/vnTime.ts'
 import type { AuditEntry } from '../../src/shared/audit.ts'
@@ -101,7 +101,14 @@ async function handleStatus(
   origin: string,
   ctx: ExecutionContext,
 ): Promise<Response> {
-  const body = await readJson<{ status?: unknown; note?: unknown; sendEmail?: unknown; quote?: unknown }>(req)
+  const body = await readJson<{
+    status?: unknown
+    note?: unknown
+    sendEmail?: unknown
+    quote?: unknown
+    hours?: unknown
+    markPaid?: unknown
+  }>(req)
   if (!body || !STATUSES.includes(body.status as OrderStatus)) return json({ ok: false, error: 'Trạng thái không hợp lệ' }, 400)
   const status = body.status as OrderStatus
   const sendEmail = body.sendEmail !== false
@@ -111,12 +118,35 @@ async function handleStatus(
     if (!parsed.ok) return json({ ok: false, error: parsed.error }, 400)
     quote = parsed.quote
   }
+  let hours: number | undefined
+  if (body.hours !== undefined) {
+    if (typeof body.hours !== 'number' || !Number.isFinite(body.hours) || body.hours <= 0 || body.hours > QUOTE_HOURS_MAX) {
+      return json({ ok: false, error: 'Thời gian in phải lớn hơn 0 và không quá 10.000 giờ' }, 400)
+    }
+    hours = body.hours
+  }
+  let markPaid: boolean | undefined
+  if (body.markPaid !== undefined) {
+    if (typeof body.markPaid !== 'boolean') {
+      return json({ ok: false, error: 'Giá trị đánh dấu đã thu tiền không hợp lệ' }, 400)
+    }
+    if (body.markPaid && status !== 'shipping' && status !== 'done') {
+      return json({ ok: false, error: 'Chỉ đánh dấu đã thu tiền khi chuyển sang Đang giao hàng hoặc Hoàn tất' }, 400)
+    }
+    markPaid = body.markPaid
+  }
   const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, NOTE_MAX) : null
   const order = await getOrder(env.DB, code)
   if (!order) return json({ ok: false }, 404)
+  if (status === 'printing' && (quote?.hours ?? hours ?? order.finalHours ?? 0) <= 0) {
+    return json({ ok: false, error: 'Cần nhập số giờ in' }, 400)
+  }
 
   // Ghi DB trước, gọi Apps Script sau: mail lỗi không làm mất thay đổi.
-  const event = await changeStatus(env.DB, code, status, note, new Date().toISOString(), quote)
+  const extra = hours !== undefined || markPaid !== undefined ? { hours, markPaid } : undefined
+  const { event, order: updatedOrder } = await changeStatus(
+    env.DB, code, status, note, new Date().toISOString(), quote, extra,
+  )
   let customerEmailed = false
   if (sendEmail && order.customerEmail?.trim()) {
     const effectiveQuote = quote ?? orderQuote(order)
@@ -139,12 +169,21 @@ async function handleStatus(
       actor,
       action: 'order.status',
       target: code,
-      detail: { from: order.status, to: status, note, sendEmail, customerEmailed, ...(quote ? { quote } : {}) },
+      detail: {
+        from: order.status,
+        to: status,
+        note,
+        sendEmail,
+        customerEmailed,
+        ...(quote ? { quote } : {}),
+        ...(hours !== undefined ? { hours } : {}),
+        ...(markPaid ? { markPaid: true } : {}),
+      },
     },
     origin,
     ctx,
   )
-  return json({ ok: true, event, ...(quote ? { quote: quoteResponse(quote) } : {}) })
+  return json({ ok: true, event, order: updatedOrder, ...(quote ? { quote: quoteResponse(quote) } : {}) })
 }
 
 // Cập nhật 4 thông số chốt thực tế của đơn (không đổi trạng thái, không tạo order_events).
@@ -199,6 +238,46 @@ async function handleQuote(
   return json({ ok: true, quote: quoteResponse(quote), emailSent: customerEmailed })
 }
 
+const MANUAL_PAID_STATUSES = new Set<string>(['printing', 'printed', 'shipping', 'done'])
+
+// Đánh dấu đã/chưa thu tiền độc lập với trạng thái đơn (chỉ cho đánh dấu khi đơn từ Đang in 3D trở đi).
+async function handlePayment(
+  req: Request,
+  env: Env,
+  code: string,
+  actor: string,
+  origin: string,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  const body = await readJson<{ paid?: unknown }>(req)
+  if (!body || typeof body.paid !== 'boolean') {
+    return json({ ok: false, error: 'Giá trị đã thu tiền không hợp lệ' }, 400)
+  }
+  const order = await getOrder(env.DB, code)
+  if (!order) return json({ ok: false }, 404)
+  if (order.status === 'cancelled') return json({ ok: false, error: 'Đơn đã huỷ' }, 400)
+  if (body.paid && !MANUAL_PAID_STATUSES.has(order.status)) {
+    return json(
+      { ok: false, error: 'Chỉ đánh dấu đã thu tiền cho đơn đang in, đã in, đang giao hoặc hoàn tất' },
+      400,
+    )
+  }
+  const res = await setOrderPaid(env.DB, code, body.paid, new Date().toISOString())
+  if (!res) return json({ ok: false }, 404)
+  await recordAudit(
+    env,
+    {
+      actor,
+      action: 'order.payment',
+      target: code,
+      detail: { paid: body.paid, before: res.before, after: res.after },
+    },
+    origin,
+    ctx,
+  )
+  return json({ ok: true, paidAt: res.after })
+}
+
 // Xoá đơn và ghi lịch sử (ảnh chụp đơn) trong cùng một batch, rồi báo chủ ở nền (ctx.waitUntil).
 async function handleDelete(
   env: Env,
@@ -242,11 +321,12 @@ export async function handleOrders(
     const r = await listOrders(env.DB, { status, q, phone: q ? normalizeVnPhone(q) : null, page })
     return json({ ok: true, ...r, page, pageSize: PAGE_SIZE })
   }
-  const m = /^\/api\/orders\/([^/]+)(\/(?:status|quote))?$/.exec(pathname)
+  const m = /^\/api\/orders\/([^/]+)(\/(?:status|quote|payment))?$/.exec(pathname)
   if (!m) return null
   const code = decodeURIComponent(m[1])
   if (m[2] === '/status') return req.method === 'POST' ? handleStatus(req, env, code, actor, url.origin, ctx) : null
   if (m[2] === '/quote') return req.method === 'PATCH' ? handleQuote(req, env, code, actor, url.origin, ctx) : null
+  if (m[2] === '/payment') return req.method === 'PATCH' ? handlePayment(req, env, code, actor, url.origin, ctx) : null
   if (req.method === 'GET') {
     const order = await getOrder(env.DB, code)
     if (!order) return json({ ok: false }, 404)

@@ -33,6 +33,16 @@ export interface OrderRow {
   finalGrams?: number | null
   finalHours?: number | null
   finalMaterialColor?: string | null
+  dueDate?: string | null
+  printStartedAt?: string | null
+  paidAt?: string | null
+}
+
+export interface StatusSnapshot {
+  status: string
+  printStartedAt: string | null
+  paidAt: string | null
+  finalHours: number | null
 }
 
 export interface FinalQuote {
@@ -77,7 +87,8 @@ const ORDER_COLS = `code, created_at AS createdAt, order_type AS orderType, cons
   fingerprint, status, status_updated_at AS statusUpdatedAt, delivery_method AS deliveryMethod,
   pickup_store AS pickupStore, delivery_address AS deliveryAddress,
   final_total AS finalTotal, final_grams AS finalGrams, final_hours AS finalHours,
-  final_material_color AS finalMaterialColor`
+  final_material_color AS finalMaterialColor, due_date AS dueDate,
+  print_started_at AS printStartedAt, paid_at AS paidAt`
 
 export async function getOrder(db: D1Database, code: string): Promise<OrderRow | null> {
   return db.prepare(`SELECT ${ORDER_COLS} FROM orders WHERE code = ?`).bind(code).first<OrderRow>()
@@ -325,7 +336,8 @@ export async function listOrders(
   return { orders: results, total: total?.n ?? 0 }
 }
 
-// Đổi trạng thái và ghi event trong một batch; nếu có quote thì lưu đồng thời 4 cột giá chốt.
+// Đổi trạng thái và ghi event trong một batch; áp quy tắc print_started_at / paid_at
+// (vế phải của SET đọc giá trị cũ của dòng) và lưu quote / final_hours nếu có.
 export async function changeStatus(
   db: D1Database,
   code: string,
@@ -333,24 +345,65 @@ export async function changeStatus(
   note: string | null,
   at: string,
   quote?: FinalQuote,
-): Promise<OrderEvent> {
-  const updateOrder = quote
-    ? db
-        .prepare(
-          `UPDATE orders
-           SET status = ?, status_updated_at = ?,
-               final_total = ?, final_grams = ?, final_hours = ?, final_material_color = ?
-           WHERE code = ?`,
-        )
-        .bind(status, at, quote.total, quote.grams, quote.hours, quote.materialColor, code)
-    : db.prepare('UPDATE orders SET status = ?, status_updated_at = ? WHERE code = ?').bind(status, at, code)
+  extra?: { hours?: number; markPaid?: boolean },
+): Promise<{ event: OrderEvent; order: StatusSnapshot }> {
+  const markPaid = extra?.markPaid && (status === 'shipping' || status === 'done') ? 1 : 0
+  const hours = quote ? quote.hours : (extra?.hours ?? null)
+  const quoteSql = quote ? ', final_total = ?6, final_grams = ?7, final_material_color = ?8' : ''
+  const sql = `UPDATE orders
+    SET status = ?1,
+        status_updated_at = ?2,
+        print_started_at = CASE
+          WHEN ?1 = 'printing' AND status <> 'printing' THEN ?2
+          WHEN ?1 IN ('printing', 'printed', 'shipping', 'done') THEN print_started_at
+          ELSE NULL END,
+        paid_at = CASE
+          WHEN ?1 IN ('received', 'paid', 'cancelled') THEN NULL
+          WHEN ?1 = 'confirmed' OR ?3 = 1 THEN COALESCE(paid_at, ?2)
+          ELSE paid_at END,
+        final_hours = COALESCE(?4, final_hours)${quoteSql}
+    WHERE code = ?5
+    RETURNING status, print_started_at AS printStartedAt, paid_at AS paidAt, final_hours AS finalHours`
+  const args = quote
+    ? [status, at, markPaid, hours, code, quote.total, quote.grams, quote.materialColor]
+    : [status, at, markPaid, hours, code]
   const res = await db.batch([
-    updateOrder,
+    db.prepare(sql).bind(...args),
     db
       .prepare('INSERT INTO order_events (order_code, status, note, created_at, email_sent) VALUES (?, ?, ?, ?, NULL)')
       .bind(code, status, note, at),
   ])
-  return { id: res[1].meta.last_row_id, orderCode: code, status, note, createdAt: at, emailSent: null }
+  const snap = res[0].results?.[0] as StatusSnapshot | undefined
+  const order: StatusSnapshot = snap ?? { status, printStartedAt: null, paidAt: null, finalHours: hours }
+  const event: OrderEvent = {
+    id: res[1].meta.last_row_id, orderCode: code, status, note, createdAt: at, emailSent: null,
+  }
+  return { event, order }
+}
+
+// Đánh dấu đã/chưa thu tiền độc lập với trạng thái; trả null nếu không có đơn.
+export async function setOrderPaid(
+  db: D1Database,
+  code: string,
+  paid: boolean,
+  at: string,
+): Promise<{ before: string | null; after: string | null } | null> {
+  const cur = await db
+    .prepare('SELECT paid_at AS paidAt FROM orders WHERE code = ?')
+    .bind(code)
+    .first<{ paidAt: string | null }>()
+  if (!cur) return null
+  const updated = await db
+    .prepare(
+      `UPDATE orders
+       SET paid_at = CASE WHEN ?1 = 1 THEN COALESCE(paid_at, ?2) ELSE NULL END
+       WHERE code = ?3
+       RETURNING paid_at AS paidAt`,
+    )
+    .bind(paid ? 1 : 0, at, code)
+    .first<{ paidAt: string | null }>()
+  if (!updated) return null
+  return { before: cur.paidAt, after: updated.paidAt }
 }
 
 // Cập nhật 4 cột thông số chốt thực tế của đơn.
@@ -449,6 +502,7 @@ export interface OrderStats {
   estimate30Days: number
   pendingFiles: number
   attention: OrderListItem[]
+  unpaidDone: OrderListItem[]
 }
 
 const LIST_COLS = `code, created_at AS createdAt, order_type AS orderType, customer_name AS customerName,
@@ -461,7 +515,7 @@ const DAY = 86_400_000
 // Số liệu trang Tổng quan. Đơn huỷ không tính vào tạm tính và việc cần làm.
 export async function getStats(db: D1Database, now: Date, statuses: readonly string[]): Promise<OrderStats> {
   const before = (ms: number) => new Date(now.getTime() - ms).toISOString()
-  const [grouped, recent, sum, pending, pendList, staleList] = await Promise.all([
+  const [grouped, recent, sum, pending, pendList, staleList, unpaidDoneList] = await Promise.all([
     db.prepare('SELECT status, COUNT(*) AS n FROM orders GROUP BY status').all<{ status: string; n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM orders WHERE created_at >= ?').bind(before(7 * DAY)).first<{ n: number }>(),
     db
@@ -495,6 +549,12 @@ export async function getStats(db: D1Database, now: Date, statuses: readonly str
       )
       .bind(before(DAY))
       .all<OrderListItem>(),
+    db
+      .prepare(
+        `SELECT ${LIST_COLS} FROM orders WHERE status = 'done' AND paid_at IS NULL
+         ORDER BY status_updated_at DESC, code DESC LIMIT ${ATTENTION_MAX}`,
+      )
+      .all<OrderListItem>(),
   ])
   const byStatus = Object.fromEntries(statuses.map((s) => [s, 0]))
   for (const r of grouped.results) if (r.status in byStatus) byStatus[r.status] = r.n
@@ -504,5 +564,6 @@ export async function getStats(db: D1Database, now: Date, statuses: readonly str
     estimate30Days: Math.round(sum?.n ?? 0),
     pendingFiles: pending?.n ?? 0,
     attention: [...pendList.results, ...staleList.results].slice(0, ATTENTION_MAX),
+    unpaidDone: unpaidDoneList.results,
   }
 }

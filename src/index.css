@@ -19,6 +19,12 @@
   --color-alert-tint: #fdecea;
   --color-caution: #8a5a00;
   --color-caution-tint: #fdf4dc;
+  --color-sky: #0369a1;
+  --color-sky-tint: #e0f2fe;
+  --color-violet: #6d28d9;
+  --color-violet-tint: #ede9fe;
+  --color-teal: #0f766e;
+  --color-teal-tint: #e0f5f2;
   /* Chữ đặt trên nền ink / nền solder đặc */
   --color-on-ink: #ffffff;
   --color-solder-fill: #12704a;
@@ -61,6 +67,12 @@
   --color-alert-tint: #3b1c19;
   --color-caution: #e9bd5f;
   --color-caution-tint: #33290f;
+  --color-sky: #7dd3fc;
+  --color-sky-tint: #0c2d42;
+  --color-violet: #c4b5fd;
+  --color-violet-tint: #261b42;
+  --color-teal: #5eead4;
+  --color-teal-tint: #113532;
   --color-on-ink: #101815;
   --color-solder-fill: #1a7f52;
   --color-night: #0a100d;

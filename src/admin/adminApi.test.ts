@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { checkSession, listOrders, logout, requestCode, SESSION_EXPIRED, setStatus, updateQuote, verifyCode } from './adminApi.ts'
+import { checkSession, listOrders, logout, requestCode, SESSION_EXPIRED, setPayment, setStatus, updateQuote, verifyCode } from './adminApi.ts'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -52,6 +52,34 @@ it('setStatus gửi sendEmail và quote khi có opts; updateQuote gọi PATCH /q
   expect(f.mock.calls[1][0]).toBe('/api/orders/P3D-1/quote')
   expect(f.mock.calls[1][1].method).toBe('PATCH')
   expect(JSON.parse(f.mock.calls[1][1].body)).toEqual({ total: 160_000, grams: 55, hours: 2.5, materialColor: 'PETG - Đỏ', note: 'Sửa giá', sendEmail: true })
+})
+
+it('setStatus gửi hours/markPaid và trả order snapshot; setPayment gọi PATCH /payment', async () => {
+  const f = vi.fn()
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          event: { id: 3 },
+          order: { status: 'printing', printStartedAt: '2026-11-24T02:00:00Z', paidAt: null, finalHours: 3.5 },
+        }),
+        { status: 200 },
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true, paidAt: '2026-11-24T03:00:00Z' }), { status: 200 }),
+    )
+  vi.stubGlobal('fetch', f)
+
+  const r1 = await setStatus('P3D-1', 'printing', undefined, { sendEmail: false, hours: 3.5 })
+  expect(r1.order.finalHours).toBe(3.5)
+  expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ status: 'printing', sendEmail: false, hours: 3.5 })
+
+  const r2 = await setPayment('P3D-1', true)
+  expect(r2.paidAt).toBe('2026-11-24T03:00:00Z')
+  expect(f.mock.calls[1][0]).toBe('/api/orders/P3D-1/payment')
+  expect(f.mock.calls[1][1].method).toBe('PATCH')
+  expect(JSON.parse(f.mock.calls[1][1].body)).toEqual({ paid: true })
 })
 
 it('requestCode POST /api/auth/request-code body {email}, trả message server', async () => {

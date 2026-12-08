@@ -17,7 +17,10 @@ const ev0: api.OrderEvent = { id: 1, orderCode: order.code, status: 'received', 
 
 it("đổi sang 'Đang giao hàng' + ghi chú → setStatus và timeline thêm dòng", async () => {
   vi.mocked(api.getOrder).mockResolvedValue({ order, events: [ev0], files: [], items: [] })
-  vi.mocked(api.setStatus).mockResolvedValue({ event: { ...ev0, id: 2, status: 'shipping', note: 'GHN 123', emailSent: 1 } })
+  vi.mocked(api.setStatus).mockResolvedValue({
+    event: { ...ev0, id: 2, status: 'shipping', note: 'GHN 123', emailSent: 1 },
+    order: { status: 'shipping', printStartedAt: null, paidAt: null, finalHours: null },
+  })
   const u = userEvent.setup()
   render(<OrderDetail code={order.code} />)
   await screen.findByText('Dòng thời gian')
@@ -86,6 +89,7 @@ it('chọn Đang thanh toán → prefill 4 ô thông số chốt, gửi quote + 
   vi.mocked(api.getOrder).mockResolvedValue({ order: withEst, events: [ev0], files: [], items: [] })
   vi.mocked(api.setStatus).mockResolvedValue({
     event: { ...ev0, id: 2, status: 'paid', note: 'Mời chuyển khoản', emailSent: 1 },
+    order: { status: 'paid', printStartedAt: null, paidAt: null, finalHours: 2 },
     quote: { finalTotal: 150_000, finalGrams: 50, finalHours: 2, finalMaterialColor: 'PLA - Đen' },
   })
   const u = userEvent.setup()
@@ -121,8 +125,12 @@ it('chọn Đang thanh toán → prefill 4 ô thông số chốt, gửi quote + 
 })
 
 it('bỏ tick checkbox Gửi email → gọi setStatus với sendEmail: false', async () => {
-  vi.mocked(api.getOrder).mockResolvedValue({ order, events: [ev0], files: [], items: [] })
-  vi.mocked(api.setStatus).mockResolvedValue({ event: { ...ev0, id: 2, status: 'printing', note: null, emailSent: null } })
+  const withHours: api.OrderRow = { ...order, finalHours: 2 }
+  vi.mocked(api.getOrder).mockResolvedValue({ order: withHours, events: [ev0], files: [], items: [] })
+  vi.mocked(api.setStatus).mockResolvedValue({
+    event: { ...ev0, id: 2, status: 'printing', note: null, emailSent: null },
+    order: { status: 'printing', printStartedAt: '2026-11-24T02:00:00Z', paidAt: null, finalHours: 2 },
+  })
   const u = userEvent.setup()
   render(<OrderDetail code={order.code} />)
   await screen.findByText('Dòng thời gian')
@@ -136,9 +144,12 @@ it('bỏ tick checkbox Gửi email → gọi setStatus với sendEmail: false', 
 })
 
 it('đơn không có email → ẩn checkbox, hiện câu thông báo và gửi sendEmail: false', async () => {
-  const noEmail: api.OrderRow = { ...order, customerEmail: null }
+  const noEmail: api.OrderRow = { ...order, customerEmail: null, finalHours: 2 }
   vi.mocked(api.getOrder).mockResolvedValue({ order: noEmail, events: [ev0], files: [], items: [] })
-  vi.mocked(api.setStatus).mockResolvedValue({ event: { ...ev0, id: 2, status: 'printing', note: null, emailSent: null } })
+  vi.mocked(api.setStatus).mockResolvedValue({
+    event: { ...ev0, id: 2, status: 'printing', note: null, emailSent: null },
+    order: { status: 'printing', printStartedAt: '2026-11-24T02:00:00Z', paidAt: null, finalHours: 2 },
+  })
   const u = userEvent.setup()
   render(<OrderDetail code={order.code} />)
   await screen.findByText('Dòng thời gian')
@@ -210,6 +221,7 @@ it('gõ 150.000 (dấu chấm ngăn hàng nghìn) và 42,5 / 2,5 (dấu phẩy) 
   vi.mocked(api.getOrder).mockResolvedValue({ order, events: [ev0], files: [], items: [] })
   vi.mocked(api.setStatus).mockResolvedValue({
     event: { ...ev0, id: 2, status: 'paid', note: null, emailSent: 1 },
+    order: { status: 'paid', printStartedAt: null, paidAt: null, finalHours: 2.5 },
     quote: { finalTotal: 150_000, finalGrams: 42.5, finalHours: 2.5, finalMaterialColor: 'PLA - Đen' },
   })
   const u = userEvent.setup()
@@ -252,6 +264,7 @@ it('đơn đang ở paid: sửa thông số chốt → StatusForm đồng bộ n
   })
   vi.mocked(api.setStatus).mockResolvedValue({
     event: { ...ev0, id: 2, status: 'paid', note: 'Cập nhật ghi chú', emailSent: null },
+    order: { status: 'paid', printStartedAt: null, paidAt: null, finalHours: 2.5 },
     quote: { finalTotal: 180_000, finalGrams: 65, finalHours: 2.5, finalMaterialColor: 'PETG - Trắng' },
   })
   const u = userEvent.setup()
@@ -308,4 +321,173 @@ it('updateQuote có sendEmail: true nhưng emailSent: false → vẫn cập nh�
   expect(await screen.findByText('135.000đ')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Lưu' })).toBeNull()
   expect(screen.getByRole('alert')).toHaveTextContent('Đã lưu thông số chốt, nhưng không gửi được email cho khách.')
+})
+
+it('chọn Đang in 3D khi đơn chưa có giờ in → ô "Số giờ in (giờ)" bắt buộc; để trống bấm Cập nhật → báo lỗi, không gọi API', async () => {
+  vi.mocked(api.getOrder).mockResolvedValue({ order, events: [ev0], files: [], items: [] })
+  vi.mocked(api.setStatus).mockClear()
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+
+  await u.selectOptions(screen.getByLabelText('Trạng thái mới'), 'printing')
+  const hoursInput = screen.getByLabelText('Số giờ in (giờ)')
+  expect(hoursInput).toHaveValue('')
+  await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
+
+  expect(screen.getByRole('alert')).toHaveTextContent('Thời gian in phải lớn hơn 0 và không quá 10.000 giờ')
+  expect(api.setStatus).not.toHaveBeenCalled()
+})
+
+it('nhập 3,5 giờ → POST /status body có hours: 3.5', async () => {
+  vi.mocked(api.getOrder).mockResolvedValue({ order, events: [ev0], files: [], items: [] })
+  vi.mocked(api.setStatus).mockResolvedValue({
+    event: { ...ev0, id: 2, status: 'printing', note: null, emailSent: 1 },
+    order: { status: 'printing', printStartedAt: '2026-11-24T02:00:00Z', paidAt: null, finalHours: 3.5 },
+  })
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+
+  await u.selectOptions(screen.getByLabelText('Trạng thái mới'), 'printing')
+  await u.type(screen.getByLabelText('Số giờ in (giờ)'), '3,5')
+  await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
+
+  expect(api.setStatus).toHaveBeenCalledWith(order.code, 'printing', undefined, {
+    sendEmail: true,
+    hours: 3.5,
+  })
+})
+
+it('đơn đã có final_hours 4.5 → ô giờ in điền sẵn 4,5; không đổi thì không gửi hours', async () => {
+  const withHours: api.OrderRow = { ...order, finalHours: 4.5 }
+  vi.mocked(api.getOrder).mockResolvedValue({ order: withHours, events: [ev0], files: [], items: [] })
+  vi.mocked(api.setStatus).mockResolvedValue({
+    event: { ...ev0, id: 2, status: 'printing', note: null, emailSent: 1 },
+    order: { status: 'printing', printStartedAt: '2026-11-24T02:00:00Z', paidAt: null, finalHours: 4.5 },
+  })
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+
+  await u.selectOptions(screen.getByLabelText('Trạng thái mới'), 'printing')
+  expect(screen.getByLabelText('Số giờ in (giờ)')).toHaveValue('4,5')
+  await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
+
+  expect(api.setStatus).toHaveBeenCalledWith(order.code, 'printing', undefined, {
+    sendEmail: true,
+  })
+})
+
+it('chọn Hoàn tất khi chưa thu tiền → có ô tick "Đã thu tiền" (mặc định bỏ tick); tick → body có markPaid: true', async () => {
+  vi.mocked(api.getOrder).mockResolvedValue({ order, events: [ev0], files: [], items: [] })
+  vi.mocked(api.setStatus).mockResolvedValue({
+    event: { ...ev0, id: 2, status: 'done', note: null, emailSent: 1 },
+    order: { status: 'done', printStartedAt: null, paidAt: '2026-11-24T08:30:00Z', finalHours: null },
+  })
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+
+  await u.selectOptions(screen.getByLabelText('Trạng thái mới'), 'done')
+  const markPaidBox = screen.getByRole('checkbox', { name: 'Đã thu tiền' })
+  expect(markPaidBox).not.toBeChecked()
+  await u.click(markPaidBox)
+  expect(markPaidBox).toBeChecked()
+  await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
+
+  expect(api.setStatus).toHaveBeenCalledWith(order.code, 'done', undefined, {
+    sendEmail: true,
+    markPaid: true,
+  })
+})
+
+it('đơn đã thu tiền → không có ô tick đó', async () => {
+  const paidOrder: api.OrderRow = { ...order, paidAt: '2026-11-24T02:00:00Z' }
+  vi.mocked(api.getOrder).mockResolvedValue({ order: paidOrder, events: [ev0], files: [], items: [] })
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+
+  await u.selectOptions(screen.getByLabelText('Trạng thái mới'), 'done')
+  expect(screen.queryByRole('checkbox', { name: 'Đã thu tiền' })).toBeNull()
+})
+
+it('khối Thanh toán: đơn đang in chưa thu → "Chưa thu tiền" + nút "Đánh dấu đã thu tiền" → PATCH /payment { paid: true } → hiện "Đã thu tiền lúc dd/MM HH:mm"', async () => {
+  const printingOrder: api.OrderRow = { ...order, status: 'printing', finalHours: 4 }
+  vi.mocked(api.getOrder).mockResolvedValue({ order: printingOrder, events: [ev0], files: [], items: [] })
+  vi.mocked(api.setPayment).mockResolvedValue({ paidAt: '2026-11-24T02:15:00Z' })
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+
+  expect(screen.getByText('Chưa thu tiền')).toBeInTheDocument()
+  await u.click(screen.getByRole('button', { name: 'Đánh dấu đã thu tiền' }))
+
+  expect(api.setPayment).toHaveBeenCalledWith(order.code, true)
+  expect(await screen.findByText('Đã thu tiền lúc 24/11 09:15')).toBeInTheDocument()
+})
+
+it('khối Thanh toán: đơn ở Đã nhận / Đang thanh toán chưa thu → không hiện nút "Đánh dấu đã thu tiền"', async () => {
+  vi.mocked(api.getOrder).mockResolvedValue({ order: { ...order, status: 'received' }, events: [ev0], files: [], items: [] })
+  const { unmount } = render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+  expect(screen.getByText('Chưa thu tiền')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Đánh dấu đã thu tiền' })).toBeNull()
+  unmount()
+
+  vi.mocked(api.getOrder).mockResolvedValue({ order: { ...order, status: 'paid' }, events: [ev0], files: [], items: [] })
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+  expect(screen.getByText('Chưa thu tiền')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Đánh dấu đã thu tiền' })).toBeNull()
+})
+
+it('"Bỏ đánh dấu" cần xác nhận rồi PATCH { paid: false }', async () => {
+  const paidOrder: api.OrderRow = { ...order, paidAt: '2026-11-24T02:15:00Z' }
+  vi.mocked(api.getOrder).mockResolvedValue({ order: paidOrder, events: [ev0], files: [], items: [] })
+  vi.mocked(api.setPayment).mockClear().mockResolvedValue({ paidAt: null })
+  const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const u = userEvent.setup()
+  try {
+    render(<OrderDetail code={order.code} />)
+    await screen.findByText('Đã thu tiền lúc 24/11 09:15')
+
+    await u.click(screen.getByRole('button', { name: 'Bỏ đánh dấu' }))
+    expect(confirmSpy).toHaveBeenCalledWith('Bỏ đánh dấu đã thu tiền cho đơn này?')
+    expect(api.setPayment).not.toHaveBeenCalled()
+
+    await u.click(screen.getByRole('button', { name: 'Bỏ đánh dấu' }))
+    expect(api.setPayment).toHaveBeenCalledWith(order.code, false)
+    expect(await screen.findByText('Chưa thu tiền')).toBeInTheDocument()
+  } finally {
+    confirmSpy.mockRestore()
+  }
+})
+
+it('đơn đã huỷ: khối Thanh toán không có nút', async () => {
+  const cancelledOrder: api.OrderRow = { ...order, status: 'cancelled' }
+  vi.mocked(api.getOrder).mockResolvedValue({ order: cancelledOrder, events: [ev0], files: [], items: [] })
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+
+  expect(screen.getByText('Chưa thu tiền')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Đánh dấu đã thu tiền' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Bỏ đánh dấu' })).toBeNull()
+})
+
+it('sau khi đổi trạng thái, paidAt trong khối Thanh toán cập nhật theo order snapshot trả về', async () => {
+  vi.mocked(api.getOrder).mockResolvedValue({ order, events: [ev0], files: [], items: [] })
+  vi.mocked(api.setStatus).mockResolvedValue({
+    event: { ...ev0, id: 2, status: 'confirmed', note: null, emailSent: 1 },
+    order: { status: 'confirmed', printStartedAt: null, paidAt: '2026-11-24T03:05:00Z', finalHours: null },
+  })
+  const u = userEvent.setup()
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Chưa thu tiền')
+
+  await u.selectOptions(screen.getByLabelText('Trạng thái mới'), 'confirmed')
+  await u.click(screen.getByRole('button', { name: 'Cập nhật' }))
+
+  expect(await screen.findByText('Đã thu tiền lúc 24/11 10:05')).toBeInTheDocument()
 })

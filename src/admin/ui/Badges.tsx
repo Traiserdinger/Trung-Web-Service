@@ -2,8 +2,10 @@ import { STATUS_LABEL, type OrderStatus } from '../../shared/orderStatus.ts'
 
 const PILL: Record<OrderStatus, string> = {
   received: 'bg-fog text-ink',
-  paid: 'bg-solder-tint text-solder',
-  printing: 'bg-solder-tint text-solder',
+  paid: 'bg-caution-tint text-caution',
+  confirmed: 'bg-sky-tint text-sky',
+  printing: 'bg-violet-tint text-violet',
+  printed: 'bg-teal-tint text-teal',
   shipping: 'bg-solder-tint text-solder',
   done: 'text-slate ring-1 ring-inset ring-mist',
   cancelled: 'bg-alert-tint text-alert',
@@ -11,8 +13,10 @@ const PILL: Record<OrderStatus, string> = {
 
 const DOT: Record<OrderStatus, string> = {
   received: 'bg-slate',
-  paid: 'bg-solder',
-  printing: 'bg-solder',
+  paid: 'bg-caution',
+  confirmed: 'bg-sky',
+  printing: 'bg-violet',
+  printed: 'bg-teal',
   shipping: 'bg-solder',
   done: 'bg-mist',
   cancelled: 'bg-alert',

@@ -159,4 +159,92 @@ describe('TrackPage', () => {
     expect(screen.getByText('120.000đ')).toBeInTheDocument()
     expect(screen.queryByText(/thành tiền/)).not.toBeInTheDocument()
   })
+
+  it('hiển thị đủ 7 bước theo thứ tự, đơn printed: 4 bước đầu xong, bước 5 hiện tại', async () => {
+    mockFetch({
+      ok: true,
+      order: view({
+        status: 'printed',
+        events: [
+          { status: 'received', note: null, at: '2026-11-24T03:00:00Z' },
+          { status: 'paid', note: null, at: '2026-11-24T04:00:00Z' },
+          { status: 'confirmed', note: null, at: '2026-11-24T05:00:00Z' },
+          { status: 'printing', note: null, at: '2026-11-24T06:00:00Z' },
+          { status: 'printed', note: null, at: '2026-11-24T07:00:00Z' },
+        ],
+      }),
+    })
+    render(<TrackPage />)
+    await submit()
+    const cur = await screen.findByText('Đã in 3D', { selector: '[aria-current="step"] *' })
+    expect(cur.closest('[aria-current="step"]')).toHaveTextContent('●')
+
+    const result = screen.getByRole('region', { name: 'Kết quả tra cứu' })
+    const items = within(result).getAllByRole('listitem')
+    const expectedLabels = [
+      'Đã nhận đơn',
+      'Đang thanh toán',
+      'Đã thanh toán',
+      'Đang in 3D',
+      'Đã in 3D',
+      'Đang giao hàng',
+      'Hoàn tất',
+    ]
+    expect(items).toHaveLength(7)
+    expect(items.map((el) => el.querySelector('p span')?.textContent)).toEqual(expectedLabels)
+
+    for (let i = 0; i < 4; i++) {
+      expect(items[i]).toHaveTextContent('✓')
+      expect(items[i]).not.toHaveAttribute('aria-current')
+    }
+    expect(items[4]).toHaveAttribute('aria-current', 'step')
+    expect(items[4]).toHaveTextContent('●')
+    for (let i = 5; i < 7; i++) {
+      expect(items[i]).toHaveTextContent('○')
+      expect(items[i]).not.toHaveAttribute('aria-current')
+    }
+  })
+
+  describe('bước thanh toán của đơn thu sau', () => {
+    const cod = (paid: boolean | undefined) =>
+      view({
+        status: 'shipping',
+        paid,
+        events: [
+          { status: 'received', note: null, at: '2026-12-08T01:00:00Z' },
+          { status: 'printing', note: null, at: '2026-12-08T02:00:00Z' },
+          { status: 'printed', note: null, at: '2026-12-08T08:00:00Z' },
+          { status: 'shipping', note: 'Giao SPX, thu hộ', at: '2026-12-08T09:00:00Z' },
+        ],
+      })
+    const stepOf = (l: string) => screen.getAllByRole('listitem').find((i) => within(i).queryByText(l))!
+
+    it('chưa thu tiền (paid: false): hai bước thanh toán không có ✓, các bước khác đã qua vẫn ✓', async () => {
+      mockFetch({ ok: true, order: cod(false) })
+      render(<TrackPage />)
+      await submit()
+      await screen.findByText('Đang giao hàng', { selector: '[aria-current="step"] *' })
+      expect(stepOf('Đang thanh toán')).not.toHaveTextContent('✓')
+      expect(stepOf('Đã thanh toán')).not.toHaveTextContent('✓')
+      expect(stepOf('Đã thanh toán')).toHaveTextContent('○')
+      expect(stepOf('Đã nhận đơn')).toHaveTextContent('✓')
+      expect(stepOf('Đã in 3D')).toHaveTextContent('✓')
+    })
+
+    it('đã thu tiền (paid: true): hai bước thanh toán có ✓', async () => {
+      mockFetch({ ok: true, order: cod(true) })
+      render(<TrackPage />)
+      await submit()
+      await screen.findByText('Đang giao hàng', { selector: '[aria-current="step"] *' })
+      expect(stepOf('Đang thanh toán')).toHaveTextContent('✓')
+      expect(stepOf('Đã thanh toán')).toHaveTextContent('✓')
+    })
+
+    it('đơn đang ở bước Đang thanh toán và chưa thu tiền: bước đó vẫn là bước hiện tại', async () => {
+      mockFetch({ ok: true, order: view({ status: 'paid', paid: false }) })
+      render(<TrackPage />)
+      await submit()
+      expect(await screen.findByText('Đang thanh toán', { selector: '[aria-current="step"] *' })).toBeInTheDocument()
+    })
+  })
 })
