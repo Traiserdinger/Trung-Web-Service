@@ -1,10 +1,13 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { computeCalibrationReport } from '../shared/calibration.ts'
 import * as api from './adminApi.ts'
 import { AdminApp } from './AdminApp.tsx'
 
-vi.mock('./adminApi.ts', async (orig) => ({ ...(await orig<typeof api>()), checkSession: vi.fn(), logout: vi.fn(), requestCode: vi.fn(), verifyCode: vi.fn(), listOrders: vi.fn(), listActiveOrders: vi.fn(), getOrder: vi.fn(), listColors: vi.fn(), listSpools: vi.fn(), getStats: vi.fn(), getWeeklyStats: vi.fn(), listAudit: vi.fn(), getCalendar: vi.fn() }))
+vi.mock('./adminApi.ts', async (orig) => ({ ...(await orig<typeof api>()), checkSession: vi.fn(), logout: vi.fn(), requestCode: vi.fn(), verifyCode: vi.fn(), listOrders: vi.fn(), listActiveOrders: vi.fn(), getOrder: vi.fn(), listColors: vi.fn(), listSpools: vi.fn(), getStats: vi.fn(), getWeeklyStats: vi.fn(), getCalibration: vi.fn(), listAudit: vi.fn(), getCalendar: vi.fn() }))
+
+const emptyCalibration: api.CalibrationReport = { settings: [], ...computeCalibrationReport([], []) }
 
 const emptyList = { orders: [], total: 0, page: 1, pageSize: 30 }
 const stats: api.Stats = {
@@ -15,6 +18,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(api.getStats).mockResolvedValue(stats)
   vi.mocked(api.getWeeklyStats).mockResolvedValue({ weeks: [] })
+  vi.mocked(api.getCalibration).mockResolvedValue(emptyCalibration)
   vi.mocked(api.listSpools).mockResolvedValue({ spools: [], monthTotalVnd: 0 })
   window.location.hash = ''
   localStorage.clear()

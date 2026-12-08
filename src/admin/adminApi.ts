@@ -1,5 +1,18 @@
 import type { OrderStatus } from '../shared/orderStatus.ts'
 import type { AuditAction } from '../shared/audit.ts'
+import type {
+  CalibrationGroupSummary,
+  CalibrationMaterial,
+  CalibrationSampleRow,
+  CalibrationSetting,
+} from '../shared/calibration.ts'
+
+export type {
+  CalibrationGroupSummary,
+  CalibrationMaterial,
+  CalibrationSampleRow,
+  CalibrationSetting,
+}
 
 // Khớp worker/shared/orderRepo.ts; placements/footprint là chuỗi JSON.
 export interface OrderFileRow {
@@ -340,3 +353,28 @@ export interface AuditRow {
 
 export const listAudit = (page: number) =>
   call<{ entries: AuditRow[]; page: number; pageSize: number; total: number }>(`/api/audit?page=${page}`)
+
+export interface CalibrationReport {
+  settings: CalibrationSetting[]
+  groups: Record<CalibrationMaterial, CalibrationGroupSummary>
+  samples: CalibrationSampleRow[]
+}
+
+export const getCalibration = () => call<CalibrationReport>('/api/calibration')
+
+export const applyCalibration = (input: {
+  material: CalibrationMaterial
+  gramsFactor: number
+  hoursFactor: number
+  sampleCount: number
+}) => call<{ setting: CalibrationSetting }>('/api/calibration/apply', { method: 'POST', body: input })
+
+export const resetCalibration = async (material: CalibrationMaterial): Promise<void> => {
+  await call<{ ok: true }>('/api/calibration/reset', { method: 'POST', body: { material } })
+}
+
+export const setOrderCalibration = (code: string, excluded: boolean) =>
+  call<{ excluded: boolean }>(`/api/orders/${encodeURIComponent(code)}/calibration`, {
+    method: 'PATCH',
+    body: { excluded },
+  })

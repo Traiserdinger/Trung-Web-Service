@@ -1,12 +1,15 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { computeCalibrationReport } from '../shared/calibration.ts'
 import * as api from './adminApi.ts'
 import type { OrderListItem, Stats, WeeklyPoint } from './adminApi.ts'
 import { Overview } from './Overview.tsx'
 import { StatsContext } from './statsContext.ts'
 
-vi.mock('./adminApi.ts', async (orig) => ({ ...(await orig<typeof api>()), getWeeklyStats: vi.fn() }))
+vi.mock('./adminApi.ts', async (orig) => ({ ...(await orig<typeof api>()), getWeeklyStats: vi.fn(), getCalibration: vi.fn() }))
+
+const emptyCalibration: api.CalibrationReport = { settings: [], ...computeCalibrationReport([], []) }
 
 const sampleWeeks: WeeklyPoint[] = [
   {
@@ -33,6 +36,7 @@ const sampleWeeks: WeeklyPoint[] = [
 
 beforeEach(() => {
   vi.mocked(api.getWeeklyStats).mockReset().mockResolvedValue({ weeks: sampleWeeks })
+  vi.mocked(api.getCalibration).mockReset().mockResolvedValue(emptyCalibration)
 })
 
 const item = (over: Partial<OrderListItem>): OrderListItem => ({

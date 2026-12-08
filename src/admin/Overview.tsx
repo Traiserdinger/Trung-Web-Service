@@ -1,5 +1,6 @@
 import { todayLabel } from './format.ts'
 import { Attention } from './overview/Attention.tsx'
+import { CalibrationCard } from './overview/CalibrationCard.tsx'
 import { Datasheet } from './overview/Datasheet.tsx'
 import { Pipeline } from './overview/Pipeline.tsx'
 import { WeeklyCharts } from './overview/WeeklyCharts.tsx'
@@ -43,6 +44,7 @@ export function Overview() {
             <Datasheet stats={stats} />
           </section>
           <WeeklyCharts />
+          <CalibrationCard />
           <Attention orders={stats.attention} unpaidDone={stats.unpaidDone} />
         </>
       ) : (
