@@ -280,6 +280,52 @@ export interface Stats {
 
 export const getStats = () => call<Stats>('/api/stats')
 
+export interface WeeklyPoint {
+  weekStart: string
+  weekEnd: string
+  elapsedDays: number
+  revenueVnd: number
+  spoolCostVnd: number
+  gramsUsed: number
+  printHours: number
+  paidOrderCount: number
+}
+
+export const getWeeklyStats = (weeks: 8 | 12 = 8) =>
+  call<{ weeks: WeeklyPoint[] }>(`/api/stats/weekly?weeks=${weeks}`)
+
+export interface SpoolRow {
+  id: number
+  purchasedAt: string
+  colorId: number | null
+  colorName: string
+  colorHex: string | null
+  material: string
+  weightGrams: number
+  priceVnd: number
+  note: string | null
+  createdAt: string
+}
+
+export interface CreateSpoolInput {
+  colorId?: number | null
+  colorName: string
+  colorHex?: string | null
+  material?: string
+  weightGrams?: number
+  priceVnd: number
+  purchasedAt?: string
+  note?: string | null
+}
+
+export const listSpools = () => call<{ spools: SpoolRow[]; monthTotalVnd: number }>('/api/spools')
+
+export const createSpool = (input: CreateSpoolInput) =>
+  call<{ spool: SpoolRow }>('/api/spools', { method: 'POST', body: input })
+
+export const deleteSpool = (id: number) =>
+  call<{ ok: true }>(`/api/spools/${id}`, { method: 'DELETE' })
+
 // Một dòng lịch sử thay đổi (chỉ chủ xem được); detail đã được server parse.
 export interface AuditRow {
   id: number

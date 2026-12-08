@@ -5,6 +5,7 @@ import { handleAudit } from './audit.ts'
 import { handleCalendar } from './calendar.ts'
 import { handleColors } from './colors.ts'
 import { handleOrders } from './orders.ts'
+import { handleSpools } from './spools.ts'
 import { handleStats } from './stats.ts'
 
 export function createAdminHandler() {
@@ -36,6 +37,7 @@ export function createAdminHandler() {
         (await handleCalendar(req, env, url)) ??
         (await handleStats(req, env, url)) ??
         (await handleColors(req, env, url, actor, ctx)) ??
+        (await handleSpools(req, env, url, actor, ctx)) ??
         (await handleAudit(req, env, url, actor)) ??
         json({ ok: false }, 404)
       )

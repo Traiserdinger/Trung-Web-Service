@@ -1,8 +1,39 @@
 import { render, screen, within } from '@testing-library/react'
-import { expect, it } from 'vitest'
-import type { OrderListItem, Stats } from './adminApi.ts'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, expect, it, vi } from 'vitest'
+import * as api from './adminApi.ts'
+import type { OrderListItem, Stats, WeeklyPoint } from './adminApi.ts'
 import { Overview } from './Overview.tsx'
 import { StatsContext } from './statsContext.ts'
+
+vi.mock('./adminApi.ts', async (orig) => ({ ...(await orig<typeof api>()), getWeeklyStats: vi.fn() }))
+
+const sampleWeeks: WeeklyPoint[] = [
+  {
+    weekStart: '2026-11-30',
+    weekEnd: '2026-12-06',
+    elapsedDays: 7,
+    revenueVnd: 600_000,
+    spoolCostVnd: 260_000,
+    gramsUsed: 210.5,
+    printHours: 14,
+    paidOrderCount: 3,
+  },
+  {
+    weekStart: '2026-12-07',
+    weekEnd: '2026-12-13',
+    elapsedDays: 3,
+    revenueVnd: 400_000,
+    spoolCostVnd: 300_000,
+    gramsUsed: 120,
+    printHours: 6,
+    paidOrderCount: 2,
+  },
+]
+
+beforeEach(() => {
+  vi.mocked(api.getWeeklyStats).mockReset().mockResolvedValue({ weeks: sampleWeeks })
+})
 
 const item = (over: Partial<OrderListItem>): OrderListItem => ({
   code: 'P3D-261124-AAAA', createdAt: '2026-11-20T01:00:00Z', orderType: 'quote', customerName: 'Nguyễn An',
@@ -118,4 +149,31 @@ it('unpaidDone rỗng → không hiện nhóm đó; thông báo "Không có vi�
   renderWith({ ...stats, attention: [], unpaidDone: [] })
   expect(screen.queryByText('Hoàn tất nhưng chưa thu tiền')).toBeNull()
   expect(screen.getByText(/Không có việc tồn đọng/)).toBeInTheDocument()
+})
+
+it('biểu đồ thống kê theo tuần: hiện đủ 3 biểu đồ, tổng kết, và chuyển đổi 8 tuần / 12 tuần', async () => {
+  const u = userEvent.setup()
+  renderWith(stats)
+
+  const section = await screen.findByRole('region', { name: 'Thống kê theo tuần' })
+  expect(api.getWeeklyStats).toHaveBeenCalledWith(8)
+  expect(await within(section).findByText('Tiền đã thu vs. Tiền nhập nhựa')).toBeInTheDocument()
+  expect(within(section).getByText('Gram nhựa đã dùng / tuần')).toBeInTheDocument()
+  expect(within(section).getByText('Thời gian in / tuần')).toBeInTheDocument()
+
+  // Tổng kết: thu 1.000.000đ, nhựa 560.000đ, chênh lệch +440.000đ
+  expect(within(section).getByText('1.000.000đ')).toBeInTheDocument()
+  expect(within(section).getByText('560.000đ')).toBeInTheDocument()
+  expect(within(section).getByText('+440.000đ')).toBeInTheDocument()
+  expect(within(section).getByText('Tổng: 330,5g')).toBeInTheDocument()
+  expect(within(section).getByText('Tổng: 20h · TB 2h/ngày')).toBeInTheDocument()
+
+  const btn8 = within(section).getByRole('button', { name: '8 tuần' })
+  const btn12 = within(section).getByRole('button', { name: '12 tuần' })
+  expect(btn8).toHaveAttribute('aria-pressed', 'true')
+  expect(btn12).toHaveAttribute('aria-pressed', 'false')
+
+  await u.click(btn12)
+  expect(api.getWeeklyStats).toHaveBeenLastCalledWith(12)
+  expect(btn12).toHaveAttribute('aria-pressed', 'true')
 })

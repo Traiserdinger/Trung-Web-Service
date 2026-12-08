@@ -10,6 +10,8 @@ export type AuditAction =
   | 'color.create'
   | 'color.update'
   | 'color.reorder'
+  | 'spool.create'
+  | 'spool.delete'
 
 export interface AuditEntry {
   actor: string
@@ -48,6 +50,10 @@ export function describeAudit(e: AuditEntry): string {
       return `sửa màu ${field(d.before, 'name') || field(d.after, 'name')}`
     case 'color.reorder':
       return `đổi thứ tự màu ${field(d.a, 'name')} và ${field(d.b, 'name')}`
+    case 'spool.create':
+      return `nhập cuộn nhựa ${String(d.colorName ?? '')} (${Number(d.priceVnd ?? 0).toLocaleString('vi-VN')}đ)`
+    case 'spool.delete':
+      return `xoá bản ghi cuộn nhựa ${String(d.colorName ?? e.target)}`
     default:
       return `${str(e.action)} ${e.target}`
   }

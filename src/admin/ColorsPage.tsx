@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createColor, listColors, patchColor, swapColors, type AdminColor } from './adminApi.ts'
 import { AddColorForm } from './colors/AddColorForm.tsx'
 import { ColorItem } from './colors/ColorItem.tsx'
+import { SpoolsSection } from './spools/SpoolsSection.tsx'
 import { useFail } from './session.ts'
 import { PageHeader } from './ui/PageHeader.tsx'
 import { alertCls } from './ui/styles.ts'
@@ -76,6 +77,7 @@ export function ColorsPage() {
         ))}
       </ul>
       <AddColorForm onAdd={add} />
+      <SpoolsSection colors={colors} />
     </div>
   )
 }

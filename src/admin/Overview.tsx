@@ -2,6 +2,7 @@ import { todayLabel } from './format.ts'
 import { Attention } from './overview/Attention.tsx'
 import { Datasheet } from './overview/Datasheet.tsx'
 import { Pipeline } from './overview/Pipeline.tsx'
+import { WeeklyCharts } from './overview/WeeklyCharts.tsx'
 import { ordersHref } from './route.ts'
 import { useStats } from './statsContext.ts'
 import { PageHeader } from './ui/PageHeader.tsx'
@@ -41,6 +42,7 @@ export function Overview() {
             <Pipeline byStatus={stats.byStatus} />
             <Datasheet stats={stats} />
           </section>
+          <WeeklyCharts />
           <Attention orders={stats.attention} unpaidDone={stats.unpaidDone} />
         </>
       ) : (

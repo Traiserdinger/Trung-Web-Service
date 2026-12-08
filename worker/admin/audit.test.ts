@@ -170,6 +170,18 @@ describe('describeAudit', () => {
       describeAudit({ actor: 'a', action: 'order.schedule', target: 'P3D-1', detail: { before: '2026-12-10', after: null } }),
     ).toBe('xoá hạn giao đơn P3D-1')
   })
+
+  it('describeAudit spool.create và spool.delete', () => {
+    expect(
+      describeAudit({ actor: 'a', action: 'spool.create', target: '1', detail: { colorName: 'Đen', priceVnd: 280000 } }),
+    ).toBe(`nhập cuộn nhựa Đen (${(280000).toLocaleString('vi-VN')}đ)`)
+    expect(
+      describeAudit({ actor: 'a', action: 'spool.delete', target: '1', detail: { colorName: 'Đen' } }),
+    ).toBe('xoá bản ghi cuộn nhựa Đen')
+    expect(
+      describeAudit({ actor: 'a', action: 'spool.delete', target: '7', detail: {} }),
+    ).toBe('xoá bản ghi cuộn nhựa 7')
+  })
 })
 
 describe('PATCH /api/orders/:code/quote — ghi lịch sử order.quote', () => {
