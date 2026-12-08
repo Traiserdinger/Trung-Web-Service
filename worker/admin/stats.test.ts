@@ -42,7 +42,7 @@ describe('GET /api/stats', () => {
     expect(res.status).toBe(200)
     expect(body).toEqual({
       ok: true,
-      byStatus: { received: 0, paid: 0, printing: 0, shipping: 0, done: 0, cancelled: 0 },
+      byStatus: { received: 0, paid: 0, confirmed: 0, printing: 0, printed: 0, shipping: 0, done: 0, cancelled: 0 },
       last7Days: 0, estimate30Days: 0, pendingFiles: 0, attention: [],
     })
   })
@@ -58,7 +58,9 @@ describe('GET /api/stats', () => {
     await insertOrder(e.DB, row({ status: 'done', estimate: null, createdAt: ago(5) }))
     await insertOrder(e.DB, row({ status: 'shipping', estimate: 'không phải json', createdAt: ago(6) }))
     const { body } = await getStats(e)
-    expect(body.byStatus).toEqual({ received: 1, paid: 1, printing: 1, shipping: 1, done: 2, cancelled: 1 })
+    expect(body.byStatus).toEqual({
+      received: 1, paid: 1, confirmed: 0, printing: 1, printed: 0, shipping: 1, done: 2, cancelled: 1,
+    })
     expect(body.last7Days).toBe(5)
     expect(body.estimate30Days).toBe(175_000)
     expect(body.pendingFiles).toBe(1)

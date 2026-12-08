@@ -132,6 +132,15 @@ describe('describeAudit', () => {
       }),
     ).toBe('đổi thứ tự màu Đỏ và Nâu')
   })
+
+  it('describeAudit order.payment', () => {
+    expect(describeAudit({ actor: 'a', action: 'order.payment', target: 'P3D-1', detail: { paid: true } })).toBe(
+      'đánh dấu đã thu tiền đơn P3D-1',
+    )
+    expect(describeAudit({ actor: 'a', action: 'order.payment', target: 'P3D-1', detail: { paid: false } })).toBe(
+      'bỏ đánh dấu đã thu tiền đơn P3D-1',
+    )
+  })
 })
 
 describe('PATCH /api/orders/:code/quote — ghi lịch sử order.quote', () => {

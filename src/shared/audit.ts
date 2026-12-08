@@ -4,6 +4,7 @@ import { STATUS_LABEL, type OrderStatus } from './orderStatus.ts'
 export type AuditAction =
   | 'order.status'
   | 'order.quote'
+  | 'order.payment'
   | 'order.delete'
   | 'color.create'
   | 'color.update'
@@ -31,6 +32,9 @@ export function describeAudit(e: AuditEntry): string {
     }
     case 'order.quote':
       return `cập nhật giá chốt đơn ${e.target}`
+    case 'order.payment':
+      // detail: { paid: boolean; before: string | null; after: string | null }
+      return d.paid ? `đánh dấu đã thu tiền đơn ${e.target}` : `bỏ đánh dấu đã thu tiền đơn ${e.target}`
     case 'order.delete':
       return `xoá đơn ${e.target}`
     case 'color.create':

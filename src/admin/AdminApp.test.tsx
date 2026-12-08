@@ -8,7 +8,7 @@ vi.mock('./adminApi.ts', async (orig) => ({ ...(await orig<typeof api>()), check
 
 const emptyList = { orders: [], total: 0, page: 1, pageSize: 30 }
 const stats: api.Stats = {
-  byStatus: { received: 3, paid: 1, printing: 2, shipping: 0, done: 12, cancelled: 1 },
+  byStatus: { received: 3, paid: 1, confirmed: 0, printing: 2, printed: 0, shipping: 0, done: 12, cancelled: 1 },
   last7Days: 5, estimate30Days: 1_250_000, pendingFiles: 0, attention: [],
 }
 beforeEach(() => {

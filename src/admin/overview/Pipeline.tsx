@@ -64,11 +64,11 @@ function Step({ s, n, i }: { s: OrderStatus; n: number; i: number }) {
   )
 }
 
-/** Dây chuyền đơn: 5 khối isometric theo thứ tự trạng thái. */
+/** Dây chuyền đơn: 7 khối isometric theo thứ tự trạng thái. */
 export function Pipeline({ byStatus }: { byStatus: Record<OrderStatus, number> }) {
   return (
     <div className="scroll-quiet -mx-4 snap-x snap-mandatory overflow-x-auto px-4 sm:mx-0 sm:px-0">
-      <ol className="relative flex min-w-[760px] gap-2" aria-label="Dây chuyền đơn">
+      <ol className="relative flex min-w-[1224px] gap-2" aria-label="Dây chuyền đơn">
         <span
           aria-hidden="true"
           className="absolute inset-x-[8%] h-[2px] rounded-full bg-mist"

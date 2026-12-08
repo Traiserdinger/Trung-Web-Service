@@ -11,7 +11,16 @@ const item = (over: Partial<OrderListItem>): OrderListItem => ({
 })
 
 const stats: Stats = {
-  byStatus: { received: 3, paid: 0, printing: 2, shipping: 0, done: 12, cancelled: 1 },
+  byStatus: {
+    received: 3,
+    paid: 0,
+    confirmed: 0,
+    printing: 2,
+    printed: 0,
+    shipping: 0,
+    done: 12,
+    cancelled: 1,
+  },
   last7Days: 7, estimate30Days: 1_250_000, pendingFiles: 2,
   attention: [
     item({ code: 'P3D-261124-FILE', fileStatus: 'pending', customerName: 'Trần Bình' }),
@@ -31,11 +40,27 @@ it('dây chuyền hiện số đơn từng bước; bước có đơn được l
   const pipeline = screen.getByRole('list', { name: 'Dây chuyền đơn' })
   const steps = within(pipeline).getAllByRole('link')
   expect(steps.map((a) => a.getAttribute('aria-label'))).toEqual([
-    'Đã nhận đơn: 3 đơn', 'Đang thanh toán: 0 đơn', 'Đang in 3D: 2 đơn', 'Đang giao hàng: 0 đơn', 'Hoàn tất: 12 đơn',
+    'Đã nhận đơn: 3 đơn',
+    'Đang thanh toán: 0 đơn',
+    'Đã thanh toán: 0 đơn',
+    'Đang in 3D: 2 đơn',
+    'Đã in 3D: 0 đơn',
+    'Đang giao hàng: 0 đơn',
+    'Hoàn tất: 12 đơn',
   ])
-  expect(steps.map((a) => a.dataset.state)).toEqual(['busy', 'empty', 'busy', 'empty', 'filled'])
+  expect(steps.map((a) => a.dataset.state)).toEqual(['busy', 'empty', 'empty', 'busy', 'empty', 'empty', 'filled'])
   expect(steps[0]).toHaveAttribute('href', '#/orders?status=received')
   expect(screen.getByRole('link', { name: 'Đã huỷ 1' })).toHaveAttribute('href', '#/orders?status=cancelled')
+})
+
+it('Pipeline có 7 bước, link lọc theo status, có confirmed và printed', () => {
+  renderWith(stats)
+  const steps = screen.getAllByRole('link', { name: /: \d+ đơn$/ })
+  expect(steps).toHaveLength(7)
+  const confirmed = screen.getByRole('link', { name: 'Đã thanh toán: 0 đơn' })
+  const printed = screen.getByRole('link', { name: 'Đã in 3D: 0 đơn' })
+  expect(confirmed).toHaveAttribute('href', '#/orders?status=confirmed')
+  expect(printed).toHaveAttribute('href', '#/orders?status=printed')
 })
 
 it('hàng datasheet lấy số từ stats', () => {

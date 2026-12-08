@@ -159,4 +159,49 @@ describe('TrackPage', () => {
     expect(screen.getByText('120.000đ')).toBeInTheDocument()
     expect(screen.queryByText(/thành tiền/)).not.toBeInTheDocument()
   })
+
+  it('hiển thị đủ 7 bước theo thứ tự, đơn printed: 4 bước đầu xong, bước 5 hiện tại', async () => {
+    mockFetch({
+      ok: true,
+      order: view({
+        status: 'printed',
+        events: [
+          { status: 'received', note: null, at: '2026-11-24T03:00:00Z' },
+          { status: 'paid', note: null, at: '2026-11-24T04:00:00Z' },
+          { status: 'confirmed', note: null, at: '2026-11-24T05:00:00Z' },
+          { status: 'printing', note: null, at: '2026-11-24T06:00:00Z' },
+          { status: 'printed', note: null, at: '2026-11-24T07:00:00Z' },
+        ],
+      }),
+    })
+    render(<TrackPage />)
+    await submit()
+    const cur = await screen.findByText('Đã in 3D', { selector: '[aria-current="step"] *' })
+    expect(cur.closest('[aria-current="step"]')).toHaveTextContent('●')
+
+    const result = screen.getByRole('region', { name: 'Kết quả tra cứu' })
+    const items = within(result).getAllByRole('listitem')
+    const expectedLabels = [
+      'Đã nhận đơn',
+      'Đang thanh toán',
+      'Đã thanh toán',
+      'Đang in 3D',
+      'Đã in 3D',
+      'Đang giao hàng',
+      'Hoàn tất',
+    ]
+    expect(items).toHaveLength(7)
+    expect(items.map((el) => el.querySelector('p span')?.textContent)).toEqual(expectedLabels)
+
+    for (let i = 0; i < 4; i++) {
+      expect(items[i]).toHaveTextContent('✓')
+      expect(items[i]).not.toHaveAttribute('aria-current')
+    }
+    expect(items[4]).toHaveAttribute('aria-current', 'step')
+    expect(items[4]).toHaveTextContent('●')
+    for (let i = 5; i < 7; i++) {
+      expect(items[i]).toHaveTextContent('○')
+      expect(items[i]).not.toHaveAttribute('aria-current')
+    }
+  })
 })
