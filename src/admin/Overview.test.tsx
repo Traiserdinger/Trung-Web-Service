@@ -26,6 +26,7 @@ const stats: Stats = {
     item({ code: 'P3D-261124-FILE', fileStatus: 'pending', customerName: 'Trần Bình' }),
     item({ code: 'P3D-261120-OLD1' }),
   ],
+  unpaidDone: [],
 }
 
 const renderWith = (s: Stats | null, error = '') =>
@@ -86,8 +87,35 @@ it('danh sách Cần xử lý: link tới chi tiết, đơn chưa có file có b
 })
 
 it('không còn việc tồn đọng → thông báo trống; lỗi tải → role=alert', () => {
-  renderWith({ ...stats, attention: [] })
+  renderWith({ ...stats, attention: [], unpaidDone: [] })
   expect(screen.getByText(/Không có việc tồn đọng/)).toBeInTheDocument()
   renderWith(null, 'Lỗi 500')
   expect(screen.getByRole('alert')).toHaveTextContent('Lỗi 500')
+})
+
+it('có đơn hoàn tất chưa thu → hiện nhóm "Hoàn tất nhưng chưa thu tiền" với mã đơn', () => {
+  const unpaid = item({
+    code: 'P3D-261124-UNPD',
+    status: 'done',
+    customerName: 'Lê Cường',
+    statusUpdatedAt: '2026-11-20T01:00:00Z',
+  })
+  renderWith({ ...stats, attention: [], unpaidDone: [unpaid] })
+  const section = screen.getByRole('region', { name: 'Cần xử lý' })
+  expect(within(section).getByText('Hoàn tất nhưng chưa thu tiền')).toBeInTheDocument()
+  const link = within(section).getByRole('link', { name: /P3D-261124-UNPD/ })
+  expect(link).toHaveAttribute('href', '#/orders/P3D-261124-UNPD')
+  expect(within(link).getByText(/^Hoàn tất /)).toBeInTheDocument()
+  expect(within(section).queryByText(/Không có việc tồn đọng/)).toBeNull()
+})
+
+it('unpaidDone rỗng → không hiện nhóm đó; thông báo "Không có việc tồn đọng" chỉ khi cả hai danh sách rỗng', () => {
+  const { unmount } = renderWith({ ...stats, unpaidDone: [] })
+  expect(screen.queryByText('Hoàn tất nhưng chưa thu tiền')).toBeNull()
+  expect(screen.queryByText(/Không có việc tồn đọng/)).toBeNull()
+  unmount()
+
+  renderWith({ ...stats, attention: [], unpaidDone: [] })
+  expect(screen.queryByText('Hoàn tất nhưng chưa thu tiền')).toBeNull()
+  expect(screen.getByText(/Không có việc tồn đọng/)).toBeInTheDocument()
 })

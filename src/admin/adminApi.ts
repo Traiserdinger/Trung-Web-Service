@@ -205,6 +205,7 @@ export interface Stats {
   estimate30Days: number
   pendingFiles: number
   attention: OrderListItem[]
+  unpaidDone: OrderListItem[]
 }
 
 export const getStats = () => call<Stats>('/api/stats')

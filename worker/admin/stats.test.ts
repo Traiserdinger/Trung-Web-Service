@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { changeStatus, getOrder, insertOrder, updateOrderQuote, type OrderRow } from '../shared/orderRepo.ts'
+import { changeStatus, getOrder, insertOrder, setOrderPaid, updateOrderQuote, type OrderRow } from '../shared/orderRepo.ts'
 import { fakeCtx, makeEnv } from '../test/env.ts'
 import { makeSessionCookie } from './auth.ts'
 import { createAdminHandler } from './index.ts'
@@ -43,7 +43,7 @@ describe('GET /api/stats', () => {
     expect(body).toEqual({
       ok: true,
       byStatus: { received: 0, paid: 0, confirmed: 0, printing: 0, printed: 0, shipping: 0, done: 0, cancelled: 0 },
-      last7Days: 0, estimate30Days: 0, pendingFiles: 0, attention: [],
+      last7Days: 0, estimate30Days: 0, pendingFiles: 0, attention: [], unpaidDone: [],
     })
   })
 
@@ -84,6 +84,29 @@ describe('GET /api/stats', () => {
     const many = (await getStats(e)).body
     expect(many.attention).toHaveLength(8)
     expect(many.attention.slice(0, 2).map((o: { code: string }) => o.code)).toEqual([pendB.code, pendA.code])
+  })
+
+  it('unpaidDone: chỉ đơn done chưa thu, mới cập nhật trước, tối đa 8; đơn done đã thu và đơn shipping chưa thu không có', async () => {
+    const e = env()
+    const dOld = row({ status: 'done', statusUpdatedAt: ago(20), createdAt: ago(30) })
+    const dNew = row({ status: 'done', statusUpdatedAt: ago(2), createdAt: ago(50) })
+    const dMid = row({ status: 'done', statusUpdatedAt: ago(10), createdAt: ago(40) })
+    const dPaid = row({ status: 'done', statusUpdatedAt: ago(1), createdAt: ago(15) })
+    const shipUnpaid = row({ status: 'shipping', statusUpdatedAt: ago(1), createdAt: ago(12) })
+    for (const o of [dOld, dNew, dMid, dPaid, shipUnpaid]) await insertOrder(e.DB, o)
+    await setOrderPaid(e.DB, dPaid.code, true, ago(1))
+
+    const { body } = await getStats(e)
+    expect(body.unpaidDone.map((o: { code: string }) => o.code)).toEqual([dNew.code, dMid.code, dOld.code])
+    expect(body.unpaidDone[0]).toMatchObject({ code: dNew.code, status: 'done', customerName: 'Nguyễn An' })
+    expect(body.unpaidDone[0]).not.toHaveProperty('customerEmail')
+
+    for (let i = 0; i < 10; i++) {
+      await insertOrder(e.DB, row({ status: 'done', statusUpdatedAt: ago(30 + i), createdAt: ago(60 + i) }))
+    }
+    const many = (await getStats(e)).body
+    expect(many.unpaidDone).toHaveLength(8)
+    expect(many.unpaidDone.slice(0, 3).map((o: { code: string }) => o.code)).toEqual([dNew.code, dMid.code, dOld.code])
   })
 
   it('estimate30Days ưu tiên final_total thay vì estimate.total, tính cả đơn tư vấn và bỏ đơn huỷ', async () => {

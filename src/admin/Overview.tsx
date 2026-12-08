@@ -41,7 +41,7 @@ export function Overview() {
             <Pipeline byStatus={stats.byStatus} />
             <Datasheet stats={stats} />
           </section>
-          <Attention orders={stats.attention} />
+          <Attention orders={stats.attention} unpaidDone={stats.unpaidDone} />
         </>
       ) : (
         !ctx?.error && (

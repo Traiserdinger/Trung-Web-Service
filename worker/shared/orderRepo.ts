@@ -502,6 +502,7 @@ export interface OrderStats {
   estimate30Days: number
   pendingFiles: number
   attention: OrderListItem[]
+  unpaidDone: OrderListItem[]
 }
 
 const LIST_COLS = `code, created_at AS createdAt, order_type AS orderType, customer_name AS customerName,
@@ -514,7 +515,7 @@ const DAY = 86_400_000
 // Số liệu trang Tổng quan. Đơn huỷ không tính vào tạm tính và việc cần làm.
 export async function getStats(db: D1Database, now: Date, statuses: readonly string[]): Promise<OrderStats> {
   const before = (ms: number) => new Date(now.getTime() - ms).toISOString()
-  const [grouped, recent, sum, pending, pendList, staleList] = await Promise.all([
+  const [grouped, recent, sum, pending, pendList, staleList, unpaidDoneList] = await Promise.all([
     db.prepare('SELECT status, COUNT(*) AS n FROM orders GROUP BY status').all<{ status: string; n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM orders WHERE created_at >= ?').bind(before(7 * DAY)).first<{ n: number }>(),
     db
@@ -548,6 +549,12 @@ export async function getStats(db: D1Database, now: Date, statuses: readonly str
       )
       .bind(before(DAY))
       .all<OrderListItem>(),
+    db
+      .prepare(
+        `SELECT ${LIST_COLS} FROM orders WHERE status = 'done' AND paid_at IS NULL
+         ORDER BY status_updated_at DESC, code DESC LIMIT ${ATTENTION_MAX}`,
+      )
+      .all<OrderListItem>(),
   ])
   const byStatus = Object.fromEntries(statuses.map((s) => [s, 0]))
   for (const r of grouped.results) if (r.status in byStatus) byStatus[r.status] = r.n
@@ -557,5 +564,6 @@ export async function getStats(db: D1Database, now: Date, statuses: readonly str
     estimate30Days: Math.round(sum?.n ?? 0),
     pendingFiles: pending?.n ?? 0,
     attention: [...pendList.results, ...staleList.results].slice(0, ATTENTION_MAX),
+    unpaidDone: unpaidDoneList.results,
   }
 }
