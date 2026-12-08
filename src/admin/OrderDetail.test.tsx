@@ -413,8 +413,9 @@ it('đơn đã thu tiền → không có ô tick đó', async () => {
   expect(screen.queryByRole('checkbox', { name: 'Đã thu tiền' })).toBeNull()
 })
 
-it('khối Thanh toán: chưa thu → "Chưa thu tiền" + nút "Đánh dấu đã thu tiền" → PATCH /payment { paid: true } → hiện "Đã thu tiền lúc dd/MM HH:mm"', async () => {
-  vi.mocked(api.getOrder).mockResolvedValue({ order, events: [ev0], files: [], items: [] })
+it('khối Thanh toán: đơn đang in chưa thu → "Chưa thu tiền" + nút "Đánh dấu đã thu tiền" → PATCH /payment { paid: true } → hiện "Đã thu tiền lúc dd/MM HH:mm"', async () => {
+  const printingOrder: api.OrderRow = { ...order, status: 'printing', finalHours: 4 }
+  vi.mocked(api.getOrder).mockResolvedValue({ order: printingOrder, events: [ev0], files: [], items: [] })
   vi.mocked(api.setPayment).mockResolvedValue({ paidAt: '2026-11-24T02:15:00Z' })
   const u = userEvent.setup()
   render(<OrderDetail code={order.code} />)
@@ -425,6 +426,21 @@ it('khối Thanh toán: chưa thu → "Chưa thu tiền" + nút "Đánh dấu đ
 
   expect(api.setPayment).toHaveBeenCalledWith(order.code, true)
   expect(await screen.findByText('Đã thu tiền lúc 24/11 09:15')).toBeInTheDocument()
+})
+
+it('khối Thanh toán: đơn ở Đã nhận / Đang thanh toán chưa thu → không hiện nút "Đánh dấu đã thu tiền"', async () => {
+  vi.mocked(api.getOrder).mockResolvedValue({ order: { ...order, status: 'received' }, events: [ev0], files: [], items: [] })
+  const { unmount } = render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+  expect(screen.getByText('Chưa thu tiền')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Đánh dấu đã thu tiền' })).toBeNull()
+  unmount()
+
+  vi.mocked(api.getOrder).mockResolvedValue({ order: { ...order, status: 'paid' }, events: [ev0], files: [], items: [] })
+  render(<OrderDetail code={order.code} />)
+  await screen.findByText('Dòng thời gian')
+  expect(screen.getByText('Chưa thu tiền')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Đánh dấu đã thu tiền' })).toBeNull()
 })
 
 it('"Bỏ đánh dấu" cần xác nhận rồi PATCH { paid: false }', async () => {

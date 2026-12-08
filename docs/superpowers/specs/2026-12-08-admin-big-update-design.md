@@ -109,7 +109,7 @@ Cập nhật `src/shared/orderStatus.ts` (thêm ghi chú: *mã `paid` mang nghĩ
 Hệ quả cần biết: in lại (`printed → printing`) sẽ dời giờ in sang ngày in lại — đúng với tải máy thực tế.
 
 **Đánh dấu đã thu tiền (đơn thu sau):**
-- Trang Chi tiết đơn có khối **"Thanh toán"**: hiện `Đã thu tiền lúc dd/MM HH:mm` hoặc `Chưa thu tiền`, kèm nút **"Đánh dấu đã thu tiền"** / **"Bỏ đánh dấu"** (bỏ đánh dấu cần xác nhận). Đánh dấu ghi `paid_at = now`. Không đổi trạng thái, không tạo `order_events`, không gửi mail khách. Đơn `cancelled` không đánh dấu được.
+- Trang Chi tiết đơn có khối **"Thanh toán"**: hiện `Đã thu tiền lúc dd/MM HH:mm` hoặc `Chưa thu tiền`, kèm nút **"Đánh dấu đã thu tiền"** / **"Bỏ đánh dấu"** (bỏ đánh dấu cần xác nhận). Đánh dấu ghi `paid_at = now`. Không đổi trạng thái, không tạo `order_events`, không gửi mail khách. Nút **"Đánh dấu đã thu tiền"** và `PATCH /payment { paid: true }` chỉ mở cho đơn ở `printing`, `printed`, `shipping`, `done` (đơn trả trước ở `received`/`paid` chuyển sang `confirmed` như bình thường để tránh bị xoá dấu khi sang `paid`); đơn `cancelled` không thao tác được *(chốt sau review QA)*.
 - `StatusForm`: khi chuyển sang `shipping` hoặc `done` mà đơn chưa thu tiền, hiện ô tick **"Đã thu tiền"** (mặc định không tick). Tick thì cùng request ghi `paid_at = now`.
 - Kanban / Danh sách: đơn ở `printing`, `printed`, `shipping` mà `paid_at IS NULL` có nhãn cam **"Chưa thu"** trên thẻ.
 - Tổng quan > Attention: thêm nhóm **"Hoàn tất nhưng chưa thu tiền"** (đơn `done` có `paid_at IS NULL`).

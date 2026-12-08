@@ -238,7 +238,9 @@ async function handleQuote(
   return json({ ok: true, quote: quoteResponse(quote), emailSent: customerEmailed })
 }
 
-// Đánh dấu đã/chưa thu tiền độc lập với trạng thái đơn.
+const MANUAL_PAID_STATUSES = new Set<string>(['printing', 'printed', 'shipping', 'done'])
+
+// Đánh dấu đã/chưa thu tiền độc lập với trạng thái đơn (chỉ cho đánh dấu khi đơn từ Đang in 3D trở đi).
 async function handlePayment(
   req: Request,
   env: Env,
@@ -254,6 +256,12 @@ async function handlePayment(
   const order = await getOrder(env.DB, code)
   if (!order) return json({ ok: false }, 404)
   if (order.status === 'cancelled') return json({ ok: false, error: 'Đơn đã huỷ' }, 400)
+  if (body.paid && !MANUAL_PAID_STATUSES.has(order.status)) {
+    return json(
+      { ok: false, error: 'Chỉ đánh dấu đã thu tiền cho đơn đang in, đã in, đang giao hoặc hoàn tất' },
+      400,
+    )
+  }
   const res = await setOrderPaid(env.DB, code, body.paid, new Date().toISOString())
   if (!res) return json({ ok: false }, 404)
   await recordAudit(

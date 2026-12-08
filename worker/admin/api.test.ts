@@ -493,7 +493,7 @@ describe('giờ in & đã thu tiền', () => {
 
   it('PATCH /payment { paid: true } → paidAt, audit order.payment { paid: true, before: null, after }', async () => {
     const env = adminEnv()
-    await insertOrder(env.DB, row())
+    await insertOrder(env.DB, row({ status: 'printing' }))
     const { res, body } = await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: true })
     expect(res.status).toBe(200)
     expect(body?.ok).toBe(true)
@@ -509,7 +509,7 @@ describe('giờ in & đã thu tiền', () => {
 
   it('PATCH /payment lần hai giữ nguyên paidAt; { paid: false } → null; đơn chưa thu bỏ đánh dấu vẫn 200 và null', async () => {
     const env = adminEnv()
-    await insertOrder(env.DB, row())
+    await insertOrder(env.DB, row({ status: 'shipping' }))
     const r0 = await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: false })
     expect(r0.res.status).toBe(200)
     expect(r0.body).toEqual({ ok: true, paidAt: null })
@@ -530,13 +530,24 @@ describe('giờ in & đã thu tiền', () => {
     expect(detail?.order.paidAt).toBeNull()
   })
 
-  it('PATCH /payment: body sai → 400; đơn không có → 404; đơn cancelled → 400 "Đơn đã huỷ"', async () => {
+  it('PATCH /payment: body sai → 400; đơn không có → 404; đơn received/paid/confirmed/cancelled không cho đánh dấu → 400', async () => {
     const env = adminEnv()
     await insertOrder(env.DB, row())
     expect((await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: 'true' })).res.status).toBe(400)
     expect((await call(env, 'PATCH', `/api/orders/${CODE}/payment`, {})).res.status).toBe(400)
     expect((await call(env, 'GET', `/api/orders/${CODE}/payment`)).res.status).toBe(404)
     expect((await call(env, 'PATCH', '/api/orders/P3D-250101-ZZZZ/payment', { paid: true })).res.status).toBe(404)
+
+    const onReceived = await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: true })
+    expect(onReceived.res.status).toBe(400)
+    expect(onReceived.body?.error).toContain('Chỉ đánh dấu đã thu tiền')
+    expect((await call(env, 'GET', `/api/orders/${CODE}`)).body?.order.paidAt).toBeNull()
+
+    await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'paid', sendEmail: false })
+    expect((await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: true })).res.status).toBe(400)
+
+    await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'confirmed', sendEmail: false })
+    expect((await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: true })).res.status).toBe(400)
 
     await call(env, 'POST', `/api/orders/${CODE}/status`, { status: 'cancelled' })
     const cancelled = await call(env, 'PATCH', `/api/orders/${CODE}/payment`, { paid: true })

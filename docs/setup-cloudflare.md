@@ -251,6 +251,8 @@ Cần biết:
    npx wrangler d1 migrations apply DB --remote
    ```
 
+   > **Lưu ý khoảng hở vài phút giữa bước 3 và bước 4:** trong lúc Worker công khai và admin vẫn đang chạy bản cũ, các đơn vừa được chuyển sang `confirmed` ("Đã thanh toán") có thể hiển thị chưa đúng bước hiện tại trên `/tra-cuu` hoặc hiện tạm nhãn "Đã nhận đơn" trên admin cũ. Hãy **merge ngay sau khi bước 3 xong** và tránh đổi trạng thái đơn trong vài phút chờ deploy.
+
 4. **Merge vào `main`** để hai Worker tự deploy. Kiểm tra Worker admin đã deploy bản mới chưa; nếu chưa tự deploy, chạy tay:
 
    ```powershell

@@ -1,7 +1,10 @@
 import { useState } from 'react'
+import type { OrderStatus } from '../../shared/orderStatus.ts'
 import type { OrderRow } from '../adminApi.ts'
 import { vnShort } from '../format.ts'
 import { btnQuiet, btnSolder, sectionTitle } from '../ui/styles.ts'
+
+const CAN_MARK_PAID = new Set<OrderStatus>(['printing', 'printed', 'shipping', 'done'])
 
 export function PaymentBlock({
   order,
@@ -12,7 +15,7 @@ export function PaymentBlock({
 }) {
   const [busy, setBusy] = useState(false)
   const isPaid = Boolean(order.paidAt)
-  const canEdit = order.status !== 'cancelled'
+  const canEdit = isPaid ? order.status !== 'cancelled' : CAN_MARK_PAID.has(order.status)
 
   async function toggle(paid: boolean) {
     if (!paid && !window.confirm('Bỏ đánh dấu đã thu tiền cho đơn này?')) return
