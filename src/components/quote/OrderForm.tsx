@@ -475,7 +475,7 @@ export function OrderForm({
             />
           </Field>
         </div>
-        <Field id="of-email" label="Email" hint="không bắt buộc · để nhận email báo tiến độ" error={errors.email}>
+        <Field id="of-email" label="Email" hint="bắt buộc · để nhận báo giá và theo dõi tiến độ đơn" error={errors.email}>
           <input
             id="of-email"
             type="email"

@@ -117,7 +117,9 @@ function validate(p: Partial<OrderMeta> | null): string | null {
     if (!address) return 'Vui lòng nhập địa chỉ giao hàng'
     if (address.length > ADDRESS_MAX) return `Địa chỉ tối đa ${ADDRESS_MAX} ký tự`
   }
-  if (typeof c.email === 'string' && c.email.trim() && !EMAIL_RE.test(c.email.trim())) return 'Email không hợp lệ'
+  const email = typeof c.email === 'string' ? c.email.trim() : ''
+  if (!email) return 'Vui lòng nhập email để theo dõi đơn hàng'
+  if (!EMAIL_RE.test(email)) return 'Email không hợp lệ'
   if (!Number.isInteger(p.colorId)) return BAD
   const sh = p.shared as Record<string, unknown> | undefined
   if (!isObj(sh) || typeof sh.material !== 'string' || !isNum(sh.layerHeight)) return BAD

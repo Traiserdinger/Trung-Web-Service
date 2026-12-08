@@ -50,7 +50,8 @@ export function validateCustomer(c: CustomerInfo): CustomerErrors {
   const e: CustomerErrors = {}
   if (!c.name.trim()) e.name = 'Vui lòng nhập họ tên'
   if (!isValidVnPhone(c.phone)) e.phone = 'Số Zalo/SĐT không hợp lệ'
-  if (c.email.trim() && !EMAIL_RE.test(c.email.trim())) e.email = 'Email không hợp lệ'
+  if (!c.email.trim()) e.email = 'Vui lòng nhập email để theo dõi đơn hàng'
+  else if (!EMAIL_RE.test(c.email.trim())) e.email = 'Email không hợp lệ'
   if (!c.delivery) e.delivery = 'Vui lòng chọn cách nhận hàng'
   else if (c.delivery === 'pickup') {
     if (!c.pickupStore) e.pickupStore = 'Vui lòng chọn cửa hàng'

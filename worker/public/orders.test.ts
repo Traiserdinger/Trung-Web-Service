@@ -23,7 +23,7 @@ function meta(over: Partial<OrderMeta> = {}): OrderMeta {
     orderCode: 'P3D-250101-ABCD',
     orderType: 'quote',
     consultReasons: [],
-    customer: { name: 'An', phone: '0913 014 605', email: '', note: '', delivery: 'staff', pickupStore: null, address: '12 Lê Lợi' },
+    customer: { name: 'An', phone: '0913 014 605', email: 'an@example.com', note: '', delivery: 'staff', pickupStore: null, address: '12 Lê Lợi' },
     colorId: 3,
     shared: { material: 'PLA', layerHeight: 0.2 },
     files: [src(1)],
@@ -100,11 +100,11 @@ describe('POST /api/orders', () => {
 
   describe('cách nhận hàng', () => {
     const cust = (over: Record<string, unknown>) =>
-      ({ name: 'An', phone: '0913 014 605', email: '', note: '', delivery: 'staff', pickupStore: null, address: '12 Lê Lợi', ...over }) as never
+      ({ name: 'An', phone: '0913 014 605', email: 'an@example.com', note: '', delivery: 'staff', pickupStore: null, address: '12 Lê Lợi', ...over }) as never
 
     it('thiếu customer.delivery (tab cũ) → báo tải lại trang', async () => {
       const env = makeEnv(full)
-      const c = { name: 'An', phone: '0913 014 605', email: '', note: '' } as never
+      const c = { name: 'An', phone: '0913 014 605', email: 'an@example.com', note: '' } as never
       expect((await post(env, meta({ customer: c }))).body).toEqual({
         ok: false, error: 'Trang web vừa cập nhật, vui lòng tải lại trang rồi gửi lại',
       })
@@ -169,13 +169,13 @@ describe('POST /api/orders', () => {
 
   it('SĐT được chuẩn hoá khi lưu', async () => {
     const env = makeEnv(full)
-    await post(env, meta({ customer: { name: 'An', phone: '+84 913.014.605', email: '', note: '', delivery: 'staff', pickupStore: null, address: '12 Lê Lợi' } }))
+    await post(env, meta({ customer: { name: 'An', phone: '+84 913.014.605', email: 'an@example.com', note: '', delivery: 'staff', pickupStore: null, address: '12 Lê Lợi' } }))
     expect((await getOrder(env.DB, 'P3D-250101-ABCD'))?.customerPhone).toBe('0913014605')
   })
 
   it('SĐT sai và ADMIN_SITE_URL rỗng', async () => {
     const env = makeEnv(full)
-    const { body } = await post(env, meta({ customer: { name: 'An', phone: '123', email: '', note: '', delivery: 'staff', pickupStore: null, address: '12 Lê Lợi' } }))
+    const { body } = await post(env, meta({ customer: { name: 'An', phone: '123', email: 'an@example.com', note: '', delivery: 'staff', pickupStore: null, address: '12 Lê Lợi' } }))
     expect(body).toEqual({ ok: false, error: 'Số Zalo/SĐT không hợp lệ' })
     const env2 = makeEnv({ ...full, ADMIN_SITE_URL: undefined })
     await post(env2, meta())
@@ -193,7 +193,7 @@ describe('POST /api/orders', () => {
   it('validate: mã, thiếu tên, loại đơn, colorId, file quá lớn', async () => {
     const env = makeEnv(full)
     expect((await post(env, meta({ orderCode: 'bad' }))).body.error).toBe('Mã đơn không hợp lệ')
-    expect((await post(env, meta({ customer: { name: '', phone: '0913014605', email: '', note: '', delivery: 'staff', pickupStore: null, address: '12 Lê Lợi' } }))).body.error).toBe('Thiếu tên hoặc SĐT')
+    expect((await post(env, meta({ customer: { name: '', phone: '0913014605', email: 'an@example.com', note: '', delivery: 'staff', pickupStore: null, address: '12 Lê Lợi' } }))).body.error).toBe('Thiếu tên hoặc SĐT')
     expect((await post(env, meta({ orderType: 'x' as never }))).body.ok).toBe(false)
     expect((await post(env, meta({ colorId: 1.5 }))).body.ok).toBe(false)
     expect((await post(env, meta({ files: [src(1, { fileSize: 36 * 1024 * 1024 })] }))).body.error).toBe('File lớn hơn 35MB, vui lòng gửi qua Zalo')
@@ -514,9 +514,9 @@ describe('POST /api/orders', () => {
 
   it('body quá 256 KB bị từ chối, 100 KB vẫn nhận', async () => {
     const env = makeEnv(full)
-    const ok = meta({ customer: { name: 'An', phone: '0913014605', email: '', note: 'x'.repeat(100_000), delivery: 'staff', pickupStore: null, address: '12 Lê Lợi' } })
+    const ok = meta({ customer: { name: 'An', phone: '0913014605', email: 'an@example.com', note: 'x'.repeat(100_000), delivery: 'staff', pickupStore: null, address: '12 Lê Lợi' } })
     expect((await post(env, ok)).body.ok).toBe(true)
-    const bad = meta({ orderCode: 'P3D-250101-BBBB', customer: { name: 'An', phone: '0913014605', email: '', note: 'x'.repeat(300_000), delivery: 'staff', pickupStore: null, address: '12 Lê Lợi' } })
+    const bad = meta({ orderCode: 'P3D-250101-BBBB', customer: { name: 'An', phone: '0913014605', email: 'an@example.com', note: 'x'.repeat(300_000), delivery: 'staff', pickupStore: null, address: '12 Lê Lợi' } })
     expect((await post(env, bad)).body.error).toBe('Dữ liệu đơn không hợp lệ')
   })
 

@@ -20,8 +20,8 @@ export function prefillQuote(order: OrderRow): QuoteDraft {
   const materialColor = order.finalMaterialColor ?? fallbackMatColor
   return {
     total: total !== null && total !== undefined ? String(total) : '',
-    grams: grams !== null && grams !== undefined ? String(grams) : '',
-    hours: hours !== null && hours !== undefined ? String(hours) : '',
+    grams: formatDecimalInput(grams),
+    hours: formatDecimalInput(hours),
     materialColor,
   }
 }
@@ -35,13 +35,33 @@ export function parseVndTotal(raw: string): number | null {
   return Number.isSafeInteger(n) ? n : null
 }
 
+/**
+ * Parse số thập phân kiểu Việt: dấu phẩy là thập phân, dấu chấm/khoảng trắng nhóm hàng nghìn.
+ * "42,5" → 42.5 · "1.500" → 1500 · "1.234,5" → 1234.5 · "1500" → 1500 · "42.5" → 42.5 (chấm lẻ không đủ 3 số = thập phân).
+ */
+export function parseVnDecimal(raw: string): number | null {
+  const s = raw.trim().replace(/\s+/g, '.')
+  if (!s) return null
+  let norm: string
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) norm = s.replace(/\./g, '').replace(',', '.')
+  else if (/^\d+([.,]\d+)?$/.test(s)) norm = s.replace(',', '.')
+  else return null
+  const n = Number(norm)
+  return Number.isFinite(n) ? n : null
+}
+
+/** Định dạng số để điền sẵn vào ô nhập theo kiểu Việt (vd: 12.345 -> "12,345"), để parse lại không bị hiểu là hàng nghìn. */
+function formatDecimalInput(n: number | null | undefined): string {
+  return n != null && Number.isFinite(n) ? String(n).replace('.', ',') : ''
+}
+
+export const QUOTE_GRAMS_MAX = 100_000
 export const QUOTE_HOURS_MAX = 10_000
 
 /** Parse số giờ in (chấp nhận dấu phẩy thập phân kiểu VN) và kiểm tra 0 < hours ≤ 10.000. */
 export function validateHours(raw: string): { ok: true; value: number } | { ok: false; error: string } {
-  const s = raw.trim()
-  const hours = Number(s.replace(',', '.'))
-  if (!s || !Number.isFinite(hours) || hours <= 0 || hours > QUOTE_HOURS_MAX) {
+  const hours = parseVnDecimal(raw)
+  if (hours === null || hours <= 0 || hours > QUOTE_HOURS_MAX) {
     return { ok: false, error: 'Thời gian in phải lớn hơn 0 và không quá 10.000 giờ' }
   }
   return { ok: true, value: hours }
@@ -58,9 +78,13 @@ export function validateQuote(d: QuoteDraft): { ok: true; value: FinalQuoteInput
   if (total === null || total < 1000 || total > 1_000_000_000) {
     return { ok: false, error: 'Tổng tiền chốt phải là số nguyên từ 1.000đ đến 1.000.000.000đ.' }
   }
-  const grams = Number(d.grams.trim().replace(',', '.'))
-  if (!d.grams.trim() || !Number.isFinite(grams) || grams <= 0 || grams > 100_000) {
-    return { ok: false, error: 'Số gram nhựa phải là số lớn hơn 0 và không quá 100.000g.' }
+  if (!d.grams.trim()) return { ok: false, error: 'Vui lòng nhập số gram nhựa.' }
+  const grams = parseVnDecimal(d.grams)
+  if (grams === null) {
+    return { ok: false, error: 'Số gram nhựa không đúng định dạng (vd: 42,5 hoặc 1.500).' }
+  }
+  if (grams <= 0 || grams > QUOTE_GRAMS_MAX) {
+    return { ok: false, error: 'Số gram nhựa phải lớn hơn 0 và không quá 100.000g (100kg).' }
   }
   const hoursCheck = validateHours(d.hours)
   if (!hoursCheck.ok) return hoursCheck

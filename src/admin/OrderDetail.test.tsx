@@ -103,7 +103,7 @@ it('chọn Đang thanh toán → prefill 4 ô thông số chốt, gửi quote + 
   expect(checkbox).toBeChecked()
   expect(screen.getByLabelText('Tổng tiền (VNĐ)')).toHaveValue('120000')
   expect(screen.getByLabelText('Số gram nhựa (g)')).toHaveValue('42')
-  expect(screen.getByLabelText('Số giờ in (giờ)')).toHaveValue('1.5')
+  expect(screen.getByLabelText('Số giờ in (giờ)')).toHaveValue('1,5')
   expect(screen.getByLabelText('Loại nhựa + màu')).toHaveValue('PLA - Đen')
 
   await u.clear(screen.getByLabelText('Tổng tiền (VNĐ)'))
@@ -286,7 +286,7 @@ it('đơn đang ở paid: sửa thông số chốt → StatusForm đồng bộ n
   expect(await screen.findByText('180.000đ')).toBeInTheDocument()
   expect(screen.getByLabelText('Tổng tiền (VNĐ)')).toHaveValue('180000')
   expect(screen.getByLabelText('Số gram nhựa (g)')).toHaveValue('65')
-  expect(screen.getByLabelText('Số giờ in (giờ)')).toHaveValue('2.5')
+  expect(screen.getByLabelText('Số giờ in (giờ)')).toHaveValue('2,5')
   expect(screen.getByLabelText('Loại nhựa + màu')).toHaveValue('PETG - Trắng')
 
   await u.type(screen.getByLabelText('Ghi chú'), 'Cập nhật ghi chú')

@@ -101,13 +101,14 @@ afterEach(() => vi.useRealTimers())
 async function fillValid() {
   await userEvent.type(screen.getByLabelText(/Họ tên/), 'An')
   await userEvent.type(screen.getByLabelText(/Zalo\/SĐT/), '0913014605')
+  await userEvent.type(screen.getByLabelText(/Email/), 'an@example.com')
   await userEvent.click(screen.getByRole('radio', { name: /Nhân viên giao hàng/ }))
   await userEvent.type(screen.getByLabelText('Địa chỉ mới'), '12 Lê Lợi')
   await userEvent.click(screen.getByRole('checkbox'))
 }
 
-/** Điền tên, SĐT, đồng ý — chưa chọn cách nhận hàng */
-async function fillBasics(email = '') {
+/** Điền tên, SĐT, email, đồng ý — chưa chọn cách nhận hàng */
+async function fillBasics(email = 'an@example.com') {
   await userEvent.type(screen.getByLabelText(/Họ tên/), 'An')
   await userEvent.type(screen.getByLabelText(/Zalo\/SĐT/), '0913014605')
   if (email) await userEvent.type(screen.getByLabelText(/Email/), email)
@@ -237,7 +238,7 @@ describe('OrderForm', () => {
   it('hiện màu đã chọn trong phần tóm tắt và gợi ý email mới', () => {
     setup(vi.fn())
     expect(screen.getByText('Màu: Đỏ')).toBeInTheDocument()
-    expect(screen.getByText('không bắt buộc · để nhận email báo tiến độ')).toBeInTheDocument()
+    expect(screen.getByText('bắt buộc · để nhận báo giá và theo dõi tiến độ đơn')).toBeInTheDocument()
   })
 
   it('meta có colorId của màu đang chọn', async () => {
@@ -599,13 +600,15 @@ describe('OrderForm', () => {
     expect(status).toHaveTextContent('(kèm phí ship nếu có)')
   })
 
-  it('lời nhắn sau khi gửi: không email thì nhắc qua Zalo', async () => {
-    setup(vi.fn(async (p: OrderMeta) => okResult(p)))
-    await fillValid()
+  it('bắt buộc nhập email: để trống thì báo lỗi và không gửi đơn', async () => {
+    const submit = vi.fn()
+    setup(submit)
+    await fillBasics('')
+    await userEvent.click(screen.getByRole('radio', { name: 'Nhận tại cửa hàng' }))
+    await userEvent.click(screen.getByRole('radio', { name: /Ba Tơ/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Gửi đơn' }))
-    const status = await screen.findByRole('status')
-    expect(status).toHaveTextContent('qua Zalo, bạn để ý tin nhắn nhé')
-    expect(status).toHaveTextContent('(kèm phí ship nếu có)')
+    expect(await screen.findByText('Vui lòng nhập email để theo dõi đơn hàng')).toBeInTheDocument()
+    expect(submit).not.toHaveBeenCalled()
   })
 
   it('lời nhắn sau khi gửi: nhận tại cửa hàng thì không nhắc phí ship', async () => {

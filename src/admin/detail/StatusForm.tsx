@@ -3,11 +3,12 @@ import { STATUS_LABEL, STATUSES, type OrderStatus } from '../../shared/orderStat
 import { formatVnd } from '../../utils/format.ts'
 import type { FinalQuoteInput, OrderRow } from '../adminApi.ts'
 import { alertCls, btnSolder, inputCls, sectionTitle } from '../ui/styles.ts'
-import { formatHoursInput, parseVndTotal, prefillQuote, validateHours, validateQuote, type QuoteDraft } from './quoteForm.ts'
+import { formatHoursInput, parseVnDecimal, parseVndTotal, prefillQuote, validateHours, validateQuote, type QuoteDraft } from './quoteForm.ts'
 
 /** Nhóm 4 ô nhập thông số chốt dùng chung cho StatusForm và OrderFacts. */
 export function QuoteFields({ draft, onChange }: { draft: QuoteDraft; onChange: (next: QuoteDraft) => void }) {
   const parsedTotal = parseVndTotal(draft.total)
+  const parsedGrams = parseVnDecimal(draft.grams)
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <div>
@@ -26,17 +27,22 @@ export function QuoteFields({ draft, onChange }: { draft: QuoteDraft; onChange: 
           <p className="tnum mt-1 text-[12px] text-slate">= {formatVnd(parsedTotal)}</p>
         )}
       </div>
-      <label className="block">
-        <span className="text-[13px] font-semibold">Số gram nhựa (g)</span>
-        <input
-          type="text"
-          inputMode="decimal"
-          placeholder="vd: 42,5"
-          value={draft.grams}
-          onChange={(e) => onChange({ ...draft, grams: e.target.value })}
-          className={`${inputCls} tnum mt-1`}
-        />
-      </label>
+      <div>
+        <label className="block">
+          <span className="text-[13px] font-semibold">Số gram nhựa (g)</span>
+          <input
+            type="text"
+            inputMode="decimal"
+            placeholder="vd: 42,5"
+            value={draft.grams}
+            onChange={(e) => onChange({ ...draft, grams: e.target.value })}
+            className={`${inputCls} tnum mt-1`}
+          />
+        </label>
+        {parsedGrams !== null && parsedGrams > 0 && (
+          <p className="tnum mt-1 text-[12px] text-slate">= {parsedGrams.toLocaleString('vi-VN')}g</p>
+        )}
+      </div>
       <label className="block">
         <span className="text-[13px] font-semibold">Số giờ in (giờ)</span>
         <input

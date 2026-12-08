@@ -14,14 +14,14 @@ describe('isValidVnPhone', () => {
 })
 
 describe('validateCustomer', () => {
-  it('requires name, phone and consent but not email', () => {
+  it('requires name, phone, email and consent', () => {
     const errors = validateCustomer(emptyCustomer)
     expect(errors.name).toBe('Vui lòng nhập họ tên')
     expect(errors.phone).toBe('Số Zalo/SĐT không hợp lệ')
     expect(errors.consent).toBe('Vui lòng đồng ý để Trung liên hệ báo giá')
-    expect(errors.email).toBeUndefined()
+    expect(errors.email).toBe('Vui lòng nhập email để theo dõi đơn hàng')
   })
-  it('checks email only when given', () => {
+  it('checks email format', () => {
     expect(validateCustomer({ ...emptyCustomer, email: 'abc' }).email).toBe('Email không hợp lệ')
   })
   it('bắt buộc chọn cách nhận hàng', () => {
