@@ -4,6 +4,7 @@ import type { OrderListItem } from '../adminApi.ts'
 import { vnNum } from '../format.ts'
 import { orderHref } from '../route.ts'
 import { ColorDot, DeadlineBadge, FileBadge, StatusDot, UnpaidBadge } from '../ui/Badges.tsx'
+import { HScroll } from '../ui/HScroll.tsx'
 import { deadlineInfo, isUnpaidActive, KANBAN_STATUSES } from './deadline.ts'
 
 export function KanbanBoard({ orders }: { orders: OrderListItem[] }) {
@@ -13,14 +14,14 @@ export function KanbanBoard({ orders }: { orders: OrderListItem[] }) {
   }
 
   return (
-    <div className="scroll-quiet -mx-4 flex gap-3.5 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
+    <HScroll className="-mx-4 sm:mx-0" innerClassName="flex gap-3.5 px-4 sm:px-0" stepPx={520}>
       {KANBAN_STATUSES.map((status) => {
         const list = grouped.get(status) ?? []
         return (
           <section
             key={status}
             aria-label={STATUS_LABEL[status]}
-            className="flex w-[272px] min-w-[260px] shrink-0 flex-col rounded-[12px] border border-mist/80 bg-fog/50 p-3"
+            className="flex w-[256px] min-w-[244px] shrink-0 flex-col rounded-[12px] border border-mist/80 bg-fog/50 p-3"
           >
             <header className="mb-3 flex items-center justify-between gap-2 px-0.5">
               <div className="flex min-w-0 items-center gap-2">
@@ -83,6 +84,6 @@ export function KanbanBoard({ orders }: { orders: OrderListItem[] }) {
           </section>
         )
       })}
-    </div>
+    </HScroll>
   )
 }

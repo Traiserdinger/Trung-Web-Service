@@ -169,3 +169,26 @@
 .scroll-quiet::-webkit-scrollbar {
   display: none;
 }
+
+/* Thanh cuộn ngang mảnh, dễ kéo bằng chuột trên máy tính */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-mist) transparent;
+}
+
+.scroll-thin::-webkit-scrollbar {
+  height: 8px;
+}
+
+.scroll-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scroll-thin::-webkit-scrollbar-thumb {
+  background-color: var(--color-mist);
+  border-radius: 9999px;
+}
+
+.scroll-thin::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-slate);
+}

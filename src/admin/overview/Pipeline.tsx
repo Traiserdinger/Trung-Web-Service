@@ -1,5 +1,6 @@
 import { PROGRESS, STATUS_LABEL, type OrderStatus } from '../../shared/orderStatus.ts'
 import { ordersHref } from '../route.ts'
+import { HScroll } from '../ui/HScroll.tsx'
 import { IsoSlab } from '../ui/IsoSlab.tsx'
 
 const SIZE = 104
@@ -31,7 +32,7 @@ function Traces() {
 function Step({ s, n, i }: { s: OrderStatus; n: number; i: number }) {
   const busy = isBusy(s, n)
   return (
-    <li className="relative flex min-w-[168px] flex-1 snap-start flex-col items-center">
+    <li className="relative flex min-w-[144px] flex-1 snap-start flex-col items-center">
       <a
         href={ordersHref({ status: s })}
         data-state={busy ? 'busy' : n > 0 ? 'filled' : 'empty'}
@@ -67,8 +68,8 @@ function Step({ s, n, i }: { s: OrderStatus; n: number; i: number }) {
 /** Dây chuyền đơn: 7 khối isometric theo thứ tự trạng thái. */
 export function Pipeline({ byStatus }: { byStatus: Record<OrderStatus, number> }) {
   return (
-    <div className="scroll-quiet -mx-4 snap-x snap-mandatory overflow-x-auto px-4 sm:mx-0 sm:px-0">
-      <ol className="relative flex min-w-[1224px] gap-2" aria-label="Dây chuyền đơn">
+    <HScroll className="-mx-4 sm:mx-0" innerClassName="snap-x snap-mandatory px-4 sm:px-0">
+      <ol className="relative flex min-w-[1044px] gap-1.5" aria-label="Dây chuyền đơn">
         <span
           aria-hidden="true"
           className="absolute inset-x-[8%] h-[2px] rounded-full bg-mist"
@@ -78,6 +79,6 @@ export function Pipeline({ byStatus }: { byStatus: Record<OrderStatus, number> }
           <Step key={s} s={s} n={byStatus[s] ?? 0} i={i} />
         ))}
       </ol>
-    </div>
+    </HScroll>
   )
 }
