@@ -1008,3 +1008,53 @@ describe('GET /api/audit (chỉ chủ)', () => {
     expect((await call(env, 'DELETE', '/api/audit', {})).res.status).toBe(404)
   })
 })
+
+describe('PATCH /api/orders/:code/calibration', () => {
+  it('bật/tắt excluded, ghi audit order.calibration, từ chối body sai/đơn không tồn tại/method sai', async () => {
+    const env = adminEnv()
+    await insertOrder(env.DB, row())
+
+    // Body sai → 400
+    expect((await call(env, 'PATCH', `/api/orders/${CODE}/calibration`, {})).res.status).toBe(400)
+    expect((await call(env, 'PATCH', `/api/orders/${CODE}/calibration`, { excluded: 'yes' })).res.status).toBe(400)
+    expect((await call(env, 'PATCH', `/api/orders/${CODE}/calibration`, { excluded: 1 })).res.status).toBe(400)
+
+    // Đơn không tồn tại → 404
+    expect((await call(env, 'PATCH', '/api/orders/P3D-000000-NONE/calibration', { excluded: true })).res.status).toBe(404)
+
+    // Method không phải PATCH → 404
+    expect((await call(env, 'GET', `/api/orders/${CODE}/calibration`)).res.status).toBe(404)
+    expect((await call(env, 'POST', `/api/orders/${CODE}/calibration`, { excluded: true })).res.status).toBe(404)
+
+    // Bật excluded = true
+    const on = await call(env, 'PATCH', `/api/orders/${CODE}/calibration`, { excluded: true })
+    expect(on.res.status).toBe(200)
+    expect(on.body).toEqual({ ok: true, excluded: true })
+    expect(
+      (await env.DB.prepare('SELECT calibration_excluded AS ex FROM orders WHERE code = ?').bind(CODE).first<{ ex: number }>())?.ex,
+    ).toBe(1)
+
+    // Tắt excluded = false
+    const off = await call(env, 'PATCH', `/api/orders/${CODE}/calibration`, { excluded: false })
+    expect(off.res.status).toBe(200)
+    expect(off.body).toEqual({ ok: true, excluded: false })
+    expect(
+      (await env.DB.prepare('SELECT calibration_excluded AS ex FROM orders WHERE code = ?').bind(CODE).first<{ ex: number }>())?.ex,
+    ).toBe(0)
+
+    // Kiểm tra audit
+    const audits = (
+      await env.DB.prepare("SELECT actor, action, target, detail FROM admin_audit WHERE action = 'order.calibration' ORDER BY id").all<{
+        actor: string
+        action: string
+        target: string
+        detail: string
+      }>()
+    ).results
+    expect(audits).toHaveLength(2)
+    expect(audits[0]).toMatchObject({ actor: 'trung@x.com', action: 'order.calibration', target: CODE })
+    expect(JSON.parse(audits[0].detail)).toEqual({ excluded: true, before: false, after: true })
+    expect(audits[1]).toMatchObject({ actor: 'trung@x.com', action: 'order.calibration', target: CODE })
+    expect(JSON.parse(audits[1].detail)).toEqual({ excluded: false, before: true, after: false })
+  })
+})

@@ -3,6 +3,7 @@ import { json } from '../shared/http.ts'
 import { adminEmails, handleAuth, ownerEmail, sessionSecret, verifySession } from './auth.ts'
 import { handleAudit } from './audit.ts'
 import { handleCalendar } from './calendar.ts'
+import { handleCalibration } from './calibration.ts'
 import { handleColors } from './colors.ts'
 import { handleOrders } from './orders.ts'
 import { handleSpools } from './spools.ts'
@@ -38,6 +39,7 @@ export function createAdminHandler() {
         (await handleStats(req, env, url)) ??
         (await handleColors(req, env, url, actor, ctx)) ??
         (await handleSpools(req, env, url, actor, ctx)) ??
+        (await handleCalibration(req, env, url, actor, ctx)) ??
         (await handleAudit(req, env, url, actor)) ??
         json({ ok: false }, 404)
       )

@@ -2,6 +2,7 @@ import { contactConfig } from '../../src/config/contactConfig.ts'
 import { STATUS_LABEL, STATUSES, type OrderStatus } from '../../src/shared/orderStatus.ts'
 import { normalizeVnPhone } from '../../src/utils/orderPayload.ts'
 import { callAppsScript } from '../shared/appsScript.ts'
+import { setOrderCalibrationExcluded } from '../shared/calibrationRepo.ts'
 import type { Env } from '../shared/env.ts'
 import { json, readJson } from '../shared/http.ts'
 import {
@@ -321,6 +322,35 @@ async function handleSchedule(
   return json({ ok: true, dueDate: res.after })
 }
 
+// Bật/tắt loại đơn khỏi tập mẫu hiệu chỉnh báo giá.
+async function handleOrderCalibration(
+  req: Request,
+  env: Env,
+  code: string,
+  actor: string,
+  origin: string,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  const body = await readJson<{ excluded?: unknown }>(req)
+  if (!body || typeof body.excluded !== 'boolean') {
+    return json({ ok: false, error: 'Giá trị loại khỏi mẫu không hợp lệ' }, 400)
+  }
+  const res = await setOrderCalibrationExcluded(env.DB, code, body.excluded)
+  if (!res) return json({ ok: false }, 404)
+  await recordAudit(
+    env,
+    {
+      actor,
+      action: 'order.calibration',
+      target: code,
+      detail: { excluded: body.excluded, before: res.before, after: res.after },
+    },
+    origin,
+    ctx,
+  )
+  return json({ ok: true, excluded: res.after })
+}
+
 // Xoá đơn và ghi lịch sử (ảnh chụp đơn) trong cùng một batch, rồi báo chủ ở nền (ctx.waitUntil).
 async function handleDelete(
   env: Env,
@@ -371,13 +401,14 @@ export async function handleOrders(
     const r = await listOrders(env.DB, { status, q, phone, page })
     return json({ ok: true, ...r, page, pageSize: PAGE_SIZE })
   }
-  const m = /^\/api\/orders\/([^/]+)(\/(?:status|quote|payment|schedule))?$/.exec(pathname)
+  const m = /^\/api\/orders\/([^/]+)(\/(?:status|quote|payment|schedule|calibration))?$/.exec(pathname)
   if (!m) return null
   const code = decodeURIComponent(m[1])
   if (m[2] === '/status') return req.method === 'POST' ? handleStatus(req, env, code, actor, url.origin, ctx) : null
   if (m[2] === '/quote') return req.method === 'PATCH' ? handleQuote(req, env, code, actor, url.origin, ctx) : null
   if (m[2] === '/payment') return req.method === 'PATCH' ? handlePayment(req, env, code, actor, url.origin, ctx) : null
   if (m[2] === '/schedule') return req.method === 'PATCH' ? handleSchedule(req, env, code, actor, url.origin, ctx) : null
+  if (m[2] === '/calibration') return req.method === 'PATCH' ? handleOrderCalibration(req, env, code, actor, url.origin, ctx) : null
   if (req.method === 'GET') {
     const order = await getOrder(env.DB, code)
     if (!order) return json({ ok: false }, 404)
